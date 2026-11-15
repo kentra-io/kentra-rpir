@@ -214,7 +214,8 @@ test('import', () => {
     const text = fs.readFileSync(file, 'utf8');
     const expected = change === 'retro-backlog'
       ? text.split('\n').filter((l) => l.startsWith('- **')).length
-      : text.split('## Findings')[1].split('## Actions')[0].split('\n').filter((l) => l.startsWith('|')).length - 2;
+      : text.split('## Findings')[1].split('## Actions')[0].split('\n').filter((l) => l.startsWith('|')).length - 2
+        + text.split('## Actions')[1].split('\n').filter((l) => /^\| R\d/.test(l)).length;
     const out = imp(file);
     assert.equal(out.change, change);
     assert.equal(out.plugin.recorded + out.project.recorded, expected);
@@ -229,6 +230,28 @@ test('import', () => {
   assert.equal(idOf('plugin', '2026-10-12-change-a', 'F1').pluginVersion, '0.3.1');
   assert.ok(idOf('project', '2026-10-12-change-a', 'F3'));
   assert.equal(idOf('plugin', 'retro-backlog', 'F12/F13').severity, 'high');
+
+  const classes = Object.values(dirs).flatMap((d) => fs.readdirSync(d).filter((n) => n !== 'state.json').map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'))));
+  const byTitle = (t) => classes.find((c) => c.title.includes(t));
+  const decided = (t) => byTitle(t).decisions.map(({ date, verdict, reason }) => [date, verdict, reason]);
+  assert.deepEqual(decided('change-c F5:'), [['2026-11-12', 'reject', 'rejected: retro closed by the user without applying actions (2026-11-12)']]);
+  assert.deepEqual(decided('change-c F1:'), [['2026-11-12', 'accept', 'applied: 9f8e7d6']]);
+  assert.equal(byTitle('change-c F1:').status, 'accepted');
+  assert.deepEqual(decided('change-c F6:'), [['2026-11-12', 'accept', 'File: https://example.com/issues/12']]);
+  assert.deepEqual(decided('change-c F8:'), []);
+  assert.deepEqual(decided('change-a F2:'), [['2026-10-12', 'reject', 'retro: no action']]);
+  assert.equal(byTitle('change-a F2:').fix, 'none proposed');
+  assert.equal(idOf('plugin', '2026-11-09-change-c', 'F1').date, '2026-11-12');
+  assert.equal(idOf('plugin', '2026-10-12-change-a', 'F1').date, '2026-10-12');
+  const r1 = byTitle('change-c R1: The report says 3 lead rounds');
+  assert.equal(r1.scope, 'plugin');
+  assert.equal(r1.problem, 'The report says 3 lead rounds but the transcripts show 4. foo.sh counts them.');
+  assert.equal(r1.fix, 'automated check: ' + r1.problem);
+  assert.equal(r1.occurrences[0].severity, 'medium');
+  assert.deepEqual(r1.decisions, []);
+  assert.equal(byTitle('change-c R2:').scope, 'project');
+  assert.deepEqual(decided('change-c R2:'), [['2026-11-12', 'reject', 'Rejected: not worth a change']]);
+  assert.ok(classes.every((c) => !/\bbr\b/.test(`${c.id} ${c.title} ${c.problem} ${c.fix}`)));
 
   const titles = Object.values(dirs).flatMap((d) => fs.readdirSync(d).filter((n) => n !== 'state.json').map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')).title));
   assert.ok(titles.some((t) => t.includes('F6: Reqs. 13 and 14 of the spec')));

@@ -67,12 +67,20 @@ worktree's absolute path instead.
      milestone list and order. When the tool is missing, or `validate`
      rejects `schemaVersion: 0.5.0`, stop and tell the user:
      `kentra-rpir needs milestoned-plan-dag 0.5.0 or later: brew upgrade kentra-io/tap/milestoned-plan-dag`.
+     A plan older than schema 0.5.0:
+     - `0.4.0` has the same shape: set `schemaVersion: 0.5.0` (and the
+       `$schema=` line's version, when present) in the plan and in
+       `<change>/.local/reviewed/plan.yaml`, validate, tell the user in one
+       line, and go on; the plan edit is committed with step 8's;
+     - older: stop and tell the user to revise the plan with
+       `/kentra-rpir:plan`, quoting what `validate` says to change.
    - **`small`:** there is no `plan.yaml`. When the state file (step 5)
      names this change, take milestone 1's `contract` from it. Otherwise
      build one milestone from the spec, as "Small tier" below says, and
      confirm its contract with the user before dispatching.
 5. **State file.** List every other unfinished implementation: each
-   `rpir/changes/*/.local/implement-state.json`, with its phase and last
+   `rpir/changes/*/.local/implement-state.json` with a milestone not yet
+   `merged` whose spec is not `in-review` or `done`, with its phase and last
    update time (the file's mtime), and tell the user. When this change's own
    state file exists, this is a resumed run: go to "After a resume or
    compaction". Otherwise create it.
@@ -290,7 +298,11 @@ round (step 3); `verifyRounds` every verification, of which
 ### After a resume or compaction
 
 Re-read the state file before anything else, and `git -C <integration> log
---oneline` for the merges, per repository in `repos`. A small-tier milestone's prompts come from its
+--oneline` for the merges, per repository in `repos`. A state file from
+kentra-rpir 0.6.x has a string `integration` and no `repos`: read it as
+`repos."."` with that `integration`, `path` the project root, `branch` its
+current branch and `base` the oldest milestone `base`, and write the new shape
+on the next rewrite. A small-tier milestone's prompts come from its
 recorded `contract`. Then, per milestone that is not merged:
 
 - an agent recorded as running: wait for its notification. When none

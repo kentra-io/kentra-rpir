@@ -29,8 +29,24 @@ function basename(folder: string): string {
   return parts[parts.length - 1] || folder
 }
 
-/** One change folder's machine-local state: its `.local/sessions` text and mtime, and whether `.local/implement-state.json` exists. */
-export type ChangeState = { folder: string; sessions: string; hasImplementState: boolean; sessionsMtimeMs: number }
+/** One change folder's machine-local state: its `.local/sessions` text and mtime, and the mtime of a live `.local/implement-state.json` (null when absent or finished). */
+export type ChangeState = { folder: string; sessions: string; implementStateMtimeMs: number | null; sessionsMtimeMs: number }
+
+function hasReviewLine(sessions: string): boolean {
+  return sessions.split('\n').some((raw) => raw.trim().split(/\s+/)[1] === 'review')
+}
+
+/** Live unless it parses and every milestone is merged; unparsable or milestone-less text may be mid-write. */
+function isLiveState(text: string): boolean {
+  try {
+    const ms = (JSON.parse(text) as { milestones?: unknown } | null)?.milestones
+    if (ms === null || typeof ms !== 'object') return true
+    const phases = Object.values(ms).map((m) => (m as { phase?: unknown } | null)?.phase)
+    return phases.length === 0 || phases.some((phase) => phase !== 'merged')
+  } catch {
+    return true
+  }
+}
 
 function hasImplementLine(sessions: string, sessionId?: string): boolean {
   return sessions.split('\n').some((raw) => {
@@ -50,10 +66,12 @@ export function findChangeFolder(changes: readonly ChangeState[], sessionId: str
   return newest(changes.filter((c) => hasImplementLine(c.sessions, sessionId)))
 }
 
-/** The unfinished implementation (implement-state.json), else the change with any implement line; the newest sessions file wins within each. */
+/** The live implementation with the newest state file, else the unreviewed implement change, else any implement change; the newest sessions file wins within the last two. */
 export function newestImplementFolder(changes: readonly ChangeState[]): string | null {
   const withImplement = changes.filter((c) => hasImplementLine(c.sessions))
-  return newest(withImplement.filter((c) => c.hasImplementState)) ?? newest(withImplement)
+  const live = withImplement.filter((c) => c.implementStateMtimeMs !== null)
+    .sort((a, b) => a.implementStateMtimeMs! - b.implementStateMtimeMs! || (a.folder < b.folder ? -1 : 1))
+  return live.pop()?.folder ?? newest(withImplement.filter((c) => !hasReviewLine(c.sessions))) ?? newest(withImplement)
 }
 
 // A backticked path is taken whole (the templates put the worktree in
@@ -170,10 +188,13 @@ async function readChanges($: EngineInterface, root: string): Promise<ChangeStat
     } catch {
       continue
     }
-    const hasImplementState = await $.fs.read(joinPath(root, `${folder}/.local/implement-state.json`)).then(() => true, () => false)
+    const state = await $.fs.read(joinPath(root, `${folder}/.local/implement-state.json`)).catch(() => null)
     const listing = await $.fs.list(joinPath(root, `${folder}/.local`)).catch(() => [])
     const sessionsMtimeMs = listing.find((e) => e.name === 'sessions')?.mtimeMs ?? 0
-    changes.push({ folder, sessions, hasImplementState, sessionsMtimeMs })
+    const implementStateMtimeMs = state !== null && isLiveState(state)
+      ? listing.find((e) => e.name === 'implement-state.json')?.mtimeMs ?? 0
+      : null
+    changes.push({ folder, sessions, implementStateMtimeMs, sessionsMtimeMs })
   }
   return changes
 }

@@ -177,10 +177,22 @@ repositories). In untracked mode:
 folders, research, the index and the machine-local state into the layout above,
 and prints one line per action. It never commits: review `git status`, then
 commit. It sets `track: false` when the old change folder or config was
-gitignored, removes old-path symlinks that point into `rpir/` instead of copying
-through them, writes `project:` (the directory name) when it is absent, stops
-before moving anything when a destination holds different content, and changes
-nothing on a second run.
+gitignored, removes old-path symlinks that point into `rpir/` (and their
+`.gitignore` lines) instead of copying through them, writes `project:` (the
+directory name) when it is absent, stops before moving anything when a
+destination holds different content, and changes nothing on a second run.
+
+- A folder whose destination is absent moves whole, keeping its modes.
+- Old path prefixes are rewritten in the index, the research queues, the
+  implement state and the change documents. Each queue row goes to the change
+  its report path names.
+- A finished run's implement state (spec `in-review` or `done`, or
+  `impl-report.md` with every milestone merged) is kept as
+  `.local/implement-state.finished.json`, which no stage reads.
+- It ends by listing index rows whose report is missing and unfinished changes
+  whose plan is older than schema 0.5.0. Implement and plan upgrade a 0.4.0
+  plan by its version line; an older one needs a plan revision.
+- Files it does not know stay in `.kentra-rpir/`, which stays gitignored.
 
 ### `rpir/config.yaml`
 

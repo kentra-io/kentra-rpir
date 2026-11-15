@@ -6,7 +6,8 @@
 #
 # Prints, in order:
 #   config: new | existing      rpir/config.yaml now holds the project id
-#   mode: tracked | untracked   untracked: root is no git work tree, or rpir/ is gitignored
+#   mode: tracked | untracked   untracked: root is no git work tree, rpir/ is gitignored,
+#                               or the config says track: false (warns when not ignored)
 #   user-config: <path>         or "user-config: missing" and instructions to follow
 #
 # Exit 3, writing nothing, when the project uses the old layout
@@ -42,6 +43,9 @@ fi
 if ! git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   || (cd "$root" && git check-ignore -q --no-index rpir/.kentra-rpir-probe); then
   echo "mode: untracked"
+elif grep -q '^track:[[:space:]]*false' "$config"; then
+  echo "mode: untracked"
+  echo "kentra-rpir: rpir/config.yaml says track: false but .gitignore does not ignore /rpir/; add it"
 else
   echo "mode: tracked"
 fi

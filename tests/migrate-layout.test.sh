@@ -158,5 +158,75 @@ before=$(snap "$p")
 out=$(run "$p"); st=$?
 check "standalone spikes: second run changes nothing" sh -c '[ "$1" -eq 0 ] && [ "$2" = "$3" ]' _ "$st" "$before" "$(snap "$p")"
 
+# 8. config already on rpir/, docs/ symlinks, mixed old paths
+newproj mixed
+cd "$p" || exit 1
+cat > .kentra-rpir.yaml <<'Y'
+# header comment
+changesDir: rpir/changes
+research:
+  dir: rpir/research
+  index: rpir/research/index.jsonl
+Y
+mkdir -p rpir/changes/c1/research/spikes/s/inner rpir/changes/c2 rpir/changes/c3 rpir/changes/c4 rpir/research docs .kentra-rpir/research-queue .kentra-rpir/spikes/c1/old .kentra-rpir/prompts
+chmod 700 rpir/changes/c1/research/spikes/s/inner
+ln -s ../rpir/changes docs/changes
+ln -s ../rpir/research docs/research
+printf 'status: implementing\ntier: standard\n' > rpir/changes/c1/spec.md
+echo 'see docs/changes/c1/research/r.md and rpir/changes/c1/research/spikes/s/x and `research/spikes/s/y`' > rpir/changes/c1/research/r.md
+printf 'status: done\n' > rpir/changes/c2/spec.md
+printf 'status: implementing\ntier: standard\n' > rpir/changes/c3/spec.md
+echo report > rpir/changes/c3/impl-report.md
+printf 'status: agreed\ntier: standard\n' > rpir/changes/c4/spec.md
+printf 'schemaVersion: 0.4.0\n' > rpir/changes/c4/plan.yaml
+echo o > .kentra-rpir/spikes/c1/old/o.txt
+echo keep > .kentra-rpir/prompts/p.md
+printf '{"report":"docs/changes/c1/research/r.md"}\n{"report":"mixed/docs/changes/c1/research/r.md"}\n{"report":"%s/docs/changes/c1/research/r.md"}\n{"report":"rpir/research/gone.md"}\n' "$(pwd)" > rpir/research/index.jsonl
+printf 's1 docs/changes/c1 plan\ns1 docs/changes/c2 plan\n' > .kentra-rpir/sessions.map
+printf '1\tdone\tfact\t%s/docs/changes/c1/research/r.md\t5\t6\t7\ta1\tq1\n2\tdone\tfact\t%s/docs/changes/c2/research/x.md\t5\t6\t7\ta1\tq2\n' "$(pwd)" "$(pwd)" > .kentra-rpir/research-queue/s1.tsv
+chmod 600 .kentra-rpir/research-queue/s1.tsv
+echo '{"change": "docs/changes/c1", "integration": "/x", "milestones": {"1": {"phase": "lead"}}}' > .kentra-rpir/implement-state.c1.json
+echo '{"change": "docs/changes/c2", "milestones": {"1": {"phase": "merged"}}}' > .kentra-rpir/implement-state.c2.json
+echo '{"change": "docs/changes/c3", "milestones": {"1": {"phase": "merged"}}}' > .kentra-rpir/implement-state.c3.json
+printf '/rpir/\n# shortcut: symlinks into rpir/, delete later\n/docs/changes\n/docs/research\n\n/.kentra-rpir.yaml\n.kentra-rpir/\n' > .gitignore
+out=$(run "$p"); st=$?
+check "mixed: exits 0" [ "$st" -eq 0 ]
+check "mixed: docs symlinks and their .gitignore lines gone" sh -c '[ ! -e docs ] && ! grep -q "docs/\|symlinks" .gitignore'
+check "mixed: .kentra-rpir/ ignore kept while leftovers remain" sh -c 'grep -qx ".kentra-rpir/" .gitignore && [ -f .kentra-rpir/prompts/p.md ]'
+check "mixed: track false, project below the header comment" sh -c '[ "$(sed -n 1p rpir/config.yaml)" = "# header comment" ] && grep -qx "project: mixed" rpir/config.yaml && grep -qx "track: false" rpir/config.yaml'
+check "mixed: index paths rewritten in place" sh -c '[ "$(sed -n 1,3p rpir/research/index.jsonl | sort -u)" = "{\"report\":\"rpir/changes/c1/research/r.md\"}" ]'
+check "mixed: missing index report listed" sh -c 'echo "$1" | grep -q "missing: rpir/research/gone.md"' _ "$out"
+check "mixed: queue rows routed by report path, mode kept" sh -c 'cut -f1,4 rpir/changes/c1/.local/research-queue.tsv | grep -qx "1	$1/rpir/changes/c1/research/r.md" && cut -f1,4 rpir/changes/c2/.local/research-queue.tsv | grep -qx "1	$1/rpir/changes/c2/research/x.md" && [ "$(ls -l rpir/changes/c2/.local/research-queue.tsv | cut -c1-10)" = "-rw-------" ]' _ "$(pwd)"
+check "mixed: spike folder moved whole, mode kept" sh -c '[ "$(ls -ld rpir/changes/c1/.local/spikes/s/inner | cut -c1-10)" = "drwx------" ] && [ -f rpir/changes/c1/.local/spikes/kentra-rpir-0.6/old/o.txt ]'
+check "mixed: document paths rewritten" sh -c 'grep -qx "see rpir/changes/c1/research/r.md and rpir/changes/c1/.local/spikes/s/x and \`.local/spikes/s/y\`" rpir/changes/c1/research/r.md'
+check "mixed: live state moved, change rewritten" sh -c 'grep -q "\"change\": \"rpir/changes/c1\"" rpir/changes/c1/.local/implement-state.json'
+check "mixed: finished states set aside" sh -c '[ -f rpir/changes/c2/.local/implement-state.finished.json ] && [ -f rpir/changes/c3/.local/implement-state.finished.json ] && [ ! -e rpir/changes/c2/.local/implement-state.json ] && [ ! -e rpir/changes/c3/.local/implement-state.json ]'
+check "mixed: old plan schema listed" sh -c 'echo "$1" | grep -q "rpir/changes/c4/plan.yaml uses plan schema 0.4.0"' _ "$out"
+before=$(snap "$p")
+out=$(run "$p"); st=$?
+check "mixed: second run changes nothing" sh -c '[ "$1" -eq 0 ] && [ "$2" = "$3" ]' _ "$st" "$before" "$(snap "$p")"
+
+# 9. review cases: outside symlink, per-change link, file without newline, later documents
+newproj outlink
+cd "$p" || exit 1
+printf 'changesDir: changes\n' > .kentra-rpir.yaml
+mkdir -p shared/c1 && echo s > shared/c1/spec.md && ln -s shared changes
+before=$(snap "$p")
+out=$(run "$p"); st=$?
+check "outside symlink: stops before anything moves" sh -c '[ "$1" -ne 0 ] && [ "$2" = "$3" ]' _ "$st" "$before" "$(snap "$p")"
+newproj perlink
+cd "$p" || exit 1
+printf 'tracker: none\n' > .kentra-rpir.yaml
+mkdir -p docs/changes/c0 rpir/changes/c1 && echo a > docs/changes/c0/spec.md && echo b > rpir/changes/c1/spec.md
+ln -s ../../rpir/changes/c1 docs/changes/c1
+printf '{"a":1}' > docs/changes/c0/x.json
+out=$(run "$p"); st=$?
+check "per-change link: exits 0, both changes kept" sh -c '[ "$1" -eq 0 ] && [ -f rpir/changes/c0/spec.md ] && [ "$(cat rpir/changes/c1/spec.md)" = b ] && [ ! -e docs/changes ]' _ "$st"
+check "file without old paths: not rewritten" sh -c '[ "$(cat rpir/changes/c0/x.json)" = "{\"a\":1}" ] && [ "$(wc -c < rpir/changes/c0/x.json | tr -d " ")" = 7 ]'
+mkdir -p .kentra-rpir/keep && echo k > .kentra-rpir/keep/k
+mkdir -p rpir/changes/c9 && echo 'docs/changes/legacy and research/spikes/' > rpir/changes/c9/spec.md
+out=$(run "$p"); st=$?
+check "leftovers only: later documents untouched" same rpir/changes/c9/spec.md 'docs/changes/legacy and research/spikes/'
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all migrate-layout checks passed"

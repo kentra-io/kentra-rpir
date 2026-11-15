@@ -46,6 +46,9 @@ checkeq "a missing project line is inserted first" "$(cat "$root/my-proj/rpir/co
 track: false"
 
 # Mode.
+checkeq "track: false without an ignore line is untracked" "$(sh "$script" "$root/my-proj" | grep '^mode:')" "mode: untracked"
+checkeq "track: false without an ignore line warns" "$(sh "$script" "$root/my-proj" | grep -c 'does not ignore /rpir/')" "1"
+printf 'project: my-proj\n' > "$root/my-proj/rpir/config.yaml"
 checkeq "a git repo is tracked" "$(sh "$script" "$root/my-proj" | grep '^mode:')" "mode: tracked"
 echo '/rpir/' > "$root/my-proj/.gitignore"
 checkeq "rpir/ in .gitignore is untracked" "$(sh "$script" "$root/my-proj" | grep '^mode:')" "mode: untracked"

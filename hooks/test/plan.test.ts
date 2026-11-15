@@ -15,8 +15,8 @@ const SESSIONS = {
   [local('/proj', '2026-10-09-later', 'sessions')]: `${OTHER} implement\n`,
   [local('/proj', PANE_NAME, 'sessions')]: `${SELF}   implement\r\n\nstray-line-with-one-field\n`,
 }
-const changes = (...rows: [string, string, boolean?, number?][]) =>
-  rows.map(([folder, sessions, hasImplementState = false, sessionsMtimeMs = 0]) => ({ folder, sessions, hasImplementState, sessionsMtimeMs }))
+const changes = (...rows: [string, string, number | null?, number?][]) =>
+  rows.map(([folder, sessions, implementStateMtimeMs = null, sessionsMtimeMs = 0]) => ({ folder, sessions, implementStateMtimeMs, sessionsMtimeMs }))
 
 const PLAN = `# yaml-language-server: $schema=https://raw.githubusercontent.com/kentra-io/milestoned-plan-dag/v0.3.0/schema/plan.schema.json
 schemaVersion: 0.3.0
@@ -149,7 +149,11 @@ function stub(files: Record<string, string>, root = '/proj', dirs?: string[], mt
         if (path.endsWith('/.local')) {
           const mtimeMs = mtimes[path]
           if (mtimeMs === undefined) throw new Error(`ENOENT: ${path}`)
-          return [{ name: 'sessions', kind: 'file', size: 0, mtimeMs, isLink: false }]
+          const stateMtimeMs = mtimes[`${path}/implement-state.json`]
+          return [
+            { name: 'sessions', kind: 'file', size: 0, mtimeMs, isLink: false },
+            ...(stateMtimeMs === undefined ? [] : [{ name: 'implement-state.json', kind: 'file', size: 0, mtimeMs: stateMtimeMs, isLink: false }]),
+          ]
         }
         const prefix = `${path}/`
         const names = path.endsWith('/rpir/changes')
@@ -217,9 +221,9 @@ test('loadPlan reads the plan and the title through $.fs', async () => {
 })
 
 test('newestImplementFolder prefers implement state, then the last change with an implement line', () => {
-  const a = ['rpir/changes/2026-10-01-a', `${SELF} implement\n`, true] as [string, string, boolean]
+  const a = ['rpir/changes/2026-10-01-a', `${SELF} implement\n`, 1] as [string, string, number]
   const b = ['rpir/changes/2026-10-02-b', `${SELF} implement\n`] as [string, string]
-  const c = ['rpir/changes/2026-10-03-c', `${SELF} spec\n`, true] as [string, string, boolean]
+  const c = ['rpir/changes/2026-10-03-c', `${SELF} spec\n`, 1] as [string, string, number]
   expect(newestImplementFolder(changes(a, b, c))).toBe('rpir/changes/2026-10-01-a')
   expect(newestImplementFolder(changes(a, b))).toBe('rpir/changes/2026-10-01-a')
   expect(newestImplementFolder(changes(b, ['rpir/changes/2026-10-00-z', `${SELF} implement\n`]))).toBe('rpir/changes/2026-10-02-b')
@@ -227,9 +231,38 @@ test('newestImplementFolder prefers implement state, then the last change with a
   // The newest sessions file wins over name order; implement state still beats a newer sessions file.
   const older = ['rpir/changes/2026-10-01-a', `${SELF} implement\n`] as [string, string]
   const newer = ['rpir/changes/2026-10-00-z', `${SELF} implement\n`] as [string, string]
-  expect(newestImplementFolder(changes([...older, false, 1], [...newer, false, 2]))).toBe('rpir/changes/2026-10-00-z')
-  expect(newestImplementFolder(changes([...older, true, 1], [...newer, false, 2]))).toBe('rpir/changes/2026-10-01-a')
-  expect(findChangeFolder(changes([...older, false, 1], [...newer, false, 2]), SELF)).toBe('rpir/changes/2026-10-00-z')
+  expect(newestImplementFolder(changes([...older, null, 1], [...newer, null, 2]))).toBe('rpir/changes/2026-10-00-z')
+  expect(newestImplementFolder(changes([...older, 5, 1], [...newer, false, 2]))).toBe('rpir/changes/2026-10-01-a')
+  expect(findChangeFolder(changes([...older, null, 1], [...newer, null, 2]), SELF)).toBe('rpir/changes/2026-10-00-z')
+})
+
+test('newestImplementFolder ignores a finished state and ranks live states by state mtime', () => {
+  const impl = `${SELF} implement\n`
+  const a = 'rpir/changes/2026-10-01-a'
+  const b = 'rpir/changes/2026-10-02-b'
+  // Live states rank by state mtime, not sessions mtime.
+  expect(newestImplementFolder(changes([a, impl, 9, 1], [b, impl, 5, 100]))).toBe(a)
+  // Review line deprioritises a change in the fallback.
+  expect(newestImplementFolder(changes([a, impl, null, 1], [b, `${impl}${SELF} review\n`, null, 100]))).toBe(a)
+  expect(newestImplementFolder(changes([a, `${impl}${SELF} review\n`, null, 1], [b, `${impl}${SELF} review\n`, null, 100]))).toBe(b)
+})
+
+test('loadPlan ignores a finished implement state', async () => {
+  const state = (phases: string[]) => JSON.stringify({ integration: '/code/workspace/wt', milestones: Object.fromEntries(phases.map((phase, i) => [String(i + 1), { phase }])) })
+  const files = {
+    [local('/proj', '2026-10-01-old', 'sessions')]: `${OTHER} implement\n`,
+    [local('/proj', '2026-10-02-new', 'sessions')]: `${OTHER} implement\n`,
+  }
+  const mt = (a: number, b: number) => ({
+    '/proj/rpir/changes/2026-10-01-old/.local': 1, '/proj/rpir/changes/2026-10-02-new/.local': 1,
+    '/proj/rpir/changes/2026-10-01-old/.local/implement-state.json': a, '/proj/rpir/changes/2026-10-02-new/.local/implement-state.json': b,
+  })
+  const run = (oldState: string, newState: string, a: number, b: number) =>
+    loadPlan(stub({ ...files, [local('/proj', '2026-10-01-old', 'implement-state.json')]: oldState, [local('/proj', '2026-10-02-new', 'implement-state.json')]: newState }, '/proj', undefined, mt(a, b)), 'no-such-session')
+  // Finished newer state is ignored; the live older one wins.
+  expect((await run(state(['merged', 'lead']), state(['merged']), 1, 9)).error).toBe('cannot read rpir/changes/2026-10-01-old/plan.yaml')
+  // Both live: the newer state file wins over name order.
+  expect((await run(state(['verify']), '{}', 9, 1)).error).toBe('cannot read rpir/changes/2026-10-01-old/plan.yaml')
 })
 
 // The workspace shape: the session started in a folder of repositories (not a

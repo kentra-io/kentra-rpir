@@ -193,7 +193,8 @@ function record(opts) {
 
 const unescapePipe = (s) => s.replace(/\\\|/g, '|');
 const splitRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => unescapePipe(c.trim()));
-const plain = (s) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_]/g, '').replace(/\s+/g, ' ').trim();
+const nobr = (s) => s.replace(/<br\s*\/?>/gi, ' ');
+const plain = (s) => nobr(s).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_]/g, '').replace(/\s+/g, ' ').trim();
 const normId = (s) => s.replace(/^F/i, '').toLowerCase();
 
 function summarize(text) {
@@ -224,12 +225,21 @@ function severityOf(text) {
   return s in SEVERITY_WEIGHT ? s : 'medium';
 }
 
+function decisionOf(row) {
+  if (!row) return undefined;
+  const cell = plain(row[Object.keys(row).find((k) => k.startsWith('decision'))] ?? '');
+  const verdict = /^reject/i.test(cell) ? 'reject' : /^file:/i.test(cell) || (/\bapplied\b/i.test(cell) && !/not applied/i.test(cell)) ? 'accept' : null;
+  if (verdict) return { verdict, reason: cell };
+  return /^no action/i.test(plain(row.action)) ? { verdict: 'reject', reason: 'retro: no action' } : undefined;
+}
+
 function parseRetro(file, text) {
   const dir = path.dirname(file);
   const change = path.basename(dir);
-  const date = change.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? fail(`${change}: no YYYY-MM-DD prefix in the change name`);
-  const pluginVersion = text.match(/^- \*\*Versions:\*\*.*?kentra-rpir (\d+\.\d+\.\d+)/m)?.[1] ?? fail(`${file}: no kentra-rpir version in the Versions line`);
   const lines = text.split('\n');
+  const headDates = lines.slice(0, lines.findIndex((l) => l.startsWith('## '))).join('\n').match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  const date = headDates.sort().pop() ?? change.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? fail(`${change}: no YYYY-MM-DD prefix in the change name`);
+  const pluginVersion = text.match(/^- \*\*Versions:\*\*.*?kentra-rpir (\d+\.\d+\.\d+)/m)?.[1] ?? fail(`${file}: no kentra-rpir version in the Versions line`);
   const findings = tableUnder(lines, '## Findings') ?? fail(`${file}: no findings table`);
   const actions = tableUnder(lines, '## Actions') ?? [];
   const findingRef = path.resolve(file);
@@ -239,13 +249,29 @@ function parseRetro(file, text) {
     const cls = f.class.toUpperCase();
     const scope = mine.length ? (mine.some((a) => a.target.includes('kentra-rpir')) ? 'plugin' : 'project') : (/SKILL|PROCESS/.test(cls) ? 'plugin' : 'project');
     const made = f['how it made sense at the time'] ?? '';
-    const problem = f.finding || made;
+    const problem = nobr(f.finding || made);
+    const noAction = row && /^no action/i.test(plain(row.action));
+    const decision = decisionOf(row);
     return {
-      scope, change, date, pluginVersion, findingId: f.id, findingRef,
+      scope, change, date, pluginVersion, findingId: f.id, findingRef, decision,
       title: `${change} ${f.id}: ${f.finding ? summarize(f.finding) : summarize(made)}`,
-      problem, fix: row ? `${row.action}: ${row.detail}` : 'none proposed', severity: severityOf(f.severity ?? ''),
+      problem, fix: row && !noAction ? nobr(`${row.action}: ${row.detail}`) : 'none proposed', severity: severityOf(f.severity ?? ''),
     };
   });
+  const known = new Set(findings.map((f) => normId(f.id)));
+  for (const r of actions) {
+    const id = r.finding.trim().toUpperCase();
+    if (!/^R\d+$/.test(id) || known.has(normId(id))) continue;
+    const m = r.detail.match(/^Class\s+(\w+)\.\s*/i);
+    const detail = nobr(m ? r.detail.slice(m[0].length) : r.detail);
+    const scope = r.target ? (r.target.includes('kentra-rpir') ? 'plugin' : 'project') : (/SKILL|PROCESS/.test(m?.[1].toUpperCase() ?? '') ? 'plugin' : 'project');
+    const noAction = /^no action/i.test(plain(r.action));
+    items.push({
+      scope, change, date, pluginVersion, findingId: id, findingRef, decision: decisionOf(r),
+      title: `${change} ${id}: ${summarize(detail)}`,
+      problem: detail, fix: noAction ? 'none proposed' : `${r.action}: ${detail}`, severity: 'medium',
+    });
+  }
   return { change, items };
 }
 
@@ -307,6 +333,13 @@ function importFile(opts) {
     });
     elements.forEach(validateElement);
     const r = recordChange(scope, dir, opts['project-id'], parsed.change, elements, now);
+    for (const it of all.filter((e) => e.scope === scope && e.decision)) {
+      const cls = loadClasses(dir).find((c) => c.occurrences.some((o) => o.project === it.project && o.change === it.change && o.findingId === it.findingId));
+      const { verdict, reason } = it.decision;
+      if (cls.decisions.some((d) => d.date === it.date && d.verdict === verdict && d.reason === reason)) continue;
+      addDecision(cls, it.date, verdict, reason, now);
+      writeAtomic(path.join(dir, `${cls.id}.json`), cls);
+    }
     out[scope] = { recorded: r.recorded, classes: r.classes };
   }
   console.log(JSON.stringify(out));
@@ -357,14 +390,18 @@ function loadClass(opts) {
   return { dir, file, cls: readJson(file) };
 }
 
+function addDecision(cls, date, verdict, reason, now) {
+  cls.decisions.push({ date, verdict, reason, impact: impactOf(cls.occurrences, now) });
+  if (verdict === 'accept') cls.status = 'accepted';
+}
+
 function decide(opts) {
   const now = parseNow(opts);
   if (opts.verdict === 'none') return saveState(registryDir(opts.scope, opts.project ?? process.cwd()), { lastImproveRun: now.toISOString() });
   if (!['accept', 'reject', 'defer'].includes(opts.verdict)) fail('--verdict must be accept, reject, defer or none');
   if (opts.verdict === 'reject' && !opts.reason) fail('--reason is required for reject');
   const { dir, file, cls } = loadClass(opts);
-  cls.decisions.push({ date: now.toISOString(), verdict: opts.verdict, reason: opts.reason ?? '', impact: impactOf(cls.occurrences, now) });
-  if (opts.verdict === 'accept') cls.status = 'accepted';
+  addDecision(cls, now.toISOString(), opts.verdict, opts.reason ?? '', now);
   writeAtomic(file, cls);
   saveState(dir, { lastImproveRun: now.toISOString() });
 }

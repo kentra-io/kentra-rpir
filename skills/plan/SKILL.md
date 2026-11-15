@@ -74,6 +74,10 @@ runs in the background from the first premise on.
   - A spec whose `tier` is `full` or `light` belongs to a change started
     under kentra-rpir 0.5.x, which finishes on 0.5.x. Stop and tell the
     user so.
+  - A `plan.yaml` older than schema 0.5.0: at `0.4.0`, set
+    `schemaVersion: 0.5.0` in it and in `<reviewed>`'s copy, the same shape;
+    older, bring it to 0.5.0 as `validate` says (step 7's rules) and send it
+    through the review (step 8) again.
   - Otherwise resume at the step its state shows:
     - `draft`: step 2;
     - `agreed`: step 7 at the standard tier with no `plan.yaml` yet; step 9

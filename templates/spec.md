@@ -24,7 +24,7 @@ behaviour, the expected behaviour, and how to reproduce it.>
 
 | # | Premise | Importance | Status | Evidence |
 |---|---|---|---|---|
-| P1 | <Something the change assumes is true.> | critical · normal | verified · refuted · unverified | [research/<slug>.md](research/<slug>.md): <the source kinds it rests on> · docs: <URL or file:line@version> · — |
+| P1 | <Something the change assumes is true.> | critical · normal | verified · refuted · unverified | [research/<slug>.md](research/<slug>.md): <the source kinds it rests on> · docs: <URL>@<version> · <file:line>@<commit> · <command> (<date>) · — |
 
 ## Requirements
 

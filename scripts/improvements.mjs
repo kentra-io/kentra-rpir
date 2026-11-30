@@ -129,7 +129,7 @@ function validateElement(e, i) {
   }
 }
 
-function recordChange(scope, dir, project, change, input, now) {
+function recordChange(scope, dir, project, change, input, now, replaceChange) {
   const byFinding = new Map();
   for (const e of input) byFinding.set(e.findingId, e);
   const elements = [...byFinding.values()];
@@ -156,7 +156,7 @@ function recordChange(scope, dir, project, change, input, now) {
   }
 
   for (const c of classes.values()) {
-    const kept = c.occurrences.filter((o) => !(o.project === project && o.change === change));
+    const kept = c.occurrences.filter((o) => !(o.project === project && o.change === change && (replaceChange || byFinding.has(o.findingId))));
     if (kept.length !== c.occurrences.length) { c.occurrences = kept; touched.add(c); }
   }
   const recordedAt = now.toISOString();
@@ -188,7 +188,7 @@ function record(opts) {
   const project = keyed ? opts['project-id'] : input[0].project;
   const change = keyed ? opts.change : input[0].change;
   if (input.some((e) => e.project !== project || e.change !== change)) fail('all elements need the same project and change');
-  console.log(JSON.stringify(recordChange(opts.scope, dir, project, change, input, parseNow(opts))));
+  console.log(JSON.stringify(recordChange(opts.scope, dir, project, change, input, parseNow(opts), keyed)));
 }
 
 const unescapePipe = (s) => s.replace(/\\\|/g, '|');
@@ -332,7 +332,7 @@ function importFile(opts) {
       return e;
     });
     elements.forEach(validateElement);
-    const r = recordChange(scope, dir, opts['project-id'], parsed.change, elements, now);
+    const r = recordChange(scope, dir, opts['project-id'], parsed.change, elements, now, true);
     for (const it of all.filter((e) => e.scope === scope && e.decision)) {
       const cls = loadClasses(dir).find((c) => c.occurrences.some((o) => o.project === it.project && o.change === it.change && o.findingId === it.findingId));
       const { verdict, reason } = it.decision;

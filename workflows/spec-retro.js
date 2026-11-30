@@ -493,7 +493,7 @@ const registered = await agent(`${ONLY_JOB}
 
 Record the findings below into the improvement registries.
 
-First run \`node -e 'process.exit(+process.versions.node.split(".")[0] < 18)'\`. If it fails (node is missing or older), run nothing else and return nodeMissing: true with no scopes.
+First run \`node -e 'process.exit(+process.versions.node.split(".")[0] < 18 ? 1 : 0)'\`. If it fails (node is missing or older), run nothing else and return nodeMissing: true with no scopes.
 
 Otherwise, for each scope below:
 1. Run its List command and read the classes. A scope without findings has no List command.

@@ -14,7 +14,7 @@ accepted ones in the plugin source checkout.
 
 ## 1. Gate
 
-Run `node -e 'process.exit(+process.versions.node.split(".")[0] < 18)'`. When
+Run `node -e 'process.exit(+process.versions.node.split(".")[0] < 18 ? 1 : 0)'`. When
 it fails, print exactly one line,
 `kentra-rpir: improve-plugin needs node 18 or later (scripts/improvements.mjs)`, and stop.
 
@@ -35,7 +35,10 @@ and stop.
 
 ## 4. Propose and decide
 
-Present each proposal:
+Present every proposal in full before asking for any decision, with no
+recommendation of your own. Explain each in plain words: what went wrong in
+the sessions behind it, what it cost, and what the fix changes. For each,
+show:
 - title, problem, fix, complexity;
 - occurrence count and `totals` (count, wall minutes, tokens, user
   interventions), impact and priority;
@@ -43,7 +46,9 @@ Present each proposal:
 - every earlier rejection with its date and reason, and the occurrences since
   the last rejection (`sinceLastRejection`: change, date, severity).
 
-Record the user's decision for each through
+Answer the user's questions on any proposal. Then ask, in plain text rather
+than a question dialog per proposal, for the verdicts on the whole list, and
+record each through
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/improvements.mjs" decide --scope plugin --id <id> --verdict accept|reject|defer [--reason <text>]`.
 A reject needs a reason. A proposal the user leaves undecided is recorded as
 defer. `decide` resets the nudge's `lastImproveRun`, so every run calls it at least

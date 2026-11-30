@@ -10,6 +10,28 @@ The user decides intent; you draft, research what the change assumes, and
 write it down. Ask the user only about intent, never about facts you can look
 up.
 
+**`spec.md` is the live state of the conversation.** In the turn the user
+answers, decides or changes their mind, edit the affected section in place,
+so the file always reads as what stands now. A reverted decision is
+rewritten where it sits, never appended as history. After a compaction or a
+resume, the file is what you know.
+
+**Hands-off mode** starts when the user says the session goes hands-off,
+and ends when they say so. In it, you make the calls you would otherwise
+ask about: an open design choice, a decision finding from a review, a
+default you would state as "unless you object", a change of scope. The
+user's stated scope still binds; widening it is one of these calls. Write
+each call into the spec where it belongs, the options not taken beside it
+in Design, and mark it `(hands-off)`. Calls you make without asking in
+normal mode stay unmarked. When the user is back, and in any case before
+the spec is agreed (step 6) or the plan approved (step 10), list every
+`(hands-off)` call with its options for the user to confirm or reverse. A
+confirmed call loses its mark; a reversed one is rewritten in place and
+goes through step 9. Hands-off never agrees the spec or approves the plan:
+with the user away, carry on past step 6 with the spec still `draft`, write
+the plan (step 7) and run the joint review (step 8), then give the list and
+ask for agreement and approval once the user is back.
+
 **Where things are:**
 - the config is `rpir/config.yaml` at the project root (defaults:
   `${CLAUDE_PLUGIN_ROOT}/templates/config.yaml`);
@@ -112,10 +134,16 @@ runs in the background from the first premise on.
     minimum, or newest compatible.
 - For each design choice the conversation leaves open, give 2–3 options with
   their trade-offs and your recommendation. Record the choice and the
-  options not taken in the Design section.
+  options not taken in the Design section once a user message names it. A
+  default you announced, or a recommendation the user did not answer, stays
+  in Open questions: a reply such as "all answered" names none of them.
 - **Premises.** A premise is anything the change assumes is true: how an API
   behaves, what a library version supports, what users do. Record one only
-  when the spec or plan would change if it were wrong. Add it to the spec's
+  when the spec or plan would change if it were wrong. A claim that the
+  change keeps or matches existing behaviour is a premise whose subject
+  names its baseline: the released version or commit production runs. So is
+  a claim about existing code that a user's choice rests on (this test
+  duplicates that one, this path is unused). Add it to the spec's
   Premises table the moment it surfaces, `unverified` with Evidence `—`, and
   an importance: `critical` when, if it is wrong, the shape changes (a
   requirement, a design decision or the milestones); `normal` when it would
@@ -129,22 +157,24 @@ obvious, state it and go on. Write the tier into the spec's frontmatter.
 
 ### 4. Research the premises
 
-Load the `kentra-rpir:research` skill once, and queue every premise whose
-Evidence is `—` as a `premise` job, its question starting `critical:` or
-`normal:`. Every critical premise about an outside system is queued: it gets
-a spike and its advisor. A normal premise gets a docs check only. Official
-docs or source code at the version in question settle a premise on their
-own.
+Settle a premise yourself by citation when a source states it directly:
+official docs, or source code at the version in question. Its Evidence
+names the source, its version and the exact place, so the reviewer can open
+it and read the line (S3): `docs: <URL>@<version>`, `file:line@<commit>`
+read at the remote's default branch after a fetch (for a baseline, at
+the commit or release production runs), or the command run and its date.
+A local checkout as it stands is never the source.
 
 > A premise about something this session does not own — a remote, a
 > registry, CI, another repository, a deployed service, another team's
 > documents — is settled by reading it at its source. A local copy, a
-> cache or an earlier conversation is a snapshot of it, not the thing.
-> The Evidence names what was read and when.
+> cache, a checkout on another branch or an earlier conversation is a
+> snapshot of it, not the thing. The Evidence names what was read and when.
 
-Settle a premise yourself only when it is about this repo's own code, or
-when it is normal and a read or two of an official doc page settles it. Its
-Evidence is then `docs: <URL or file:line@version>`.
+Load the `kentra-rpir:research` skill once, and queue every premise no
+source states directly as a `premise` job, its question starting
+`critical:` or `normal:`. A critical one gets a spike, with experiments and
+its advisor; a normal one gets a docs check.
 
 Keep the conversation going while jobs run. On each job's Conclusion,
 update the premise's row:
@@ -161,13 +191,15 @@ update the premise's row:
   proceed on it, change the design, or drop the requirement.
 - A **normal** premise left `unverified` goes to the user, who may ask for a
   spike: re-queue it as `critical:`.
+- In hands-off mode, each of these is a `(hands-off)` call: choose among the
+  options yourself, queueing the spike when a normal premise matters.
 
 A premise with Evidence is never researched again unless an edit changes
 what it rests on.
 
 ### 5. Write `spec.md`
 
-Fill the template. The sections scale with the change: a bug's spec can be
+Complete the sections step 2 has not filled yet. The sections scale with the change: a bug's spec can be
 a few lines. Requirements are plain, numbered, testable statements. Layout
 and Abstractions record what step 2 settled. Show the user the spec section
 by section, and adjust as they react.
@@ -175,12 +207,16 @@ by section, and adjust as they react.
 ### 6. Agree the spec
 
 When the user says the spec is right, make sure Open questions is empty and
-set `status: agreed`. Research may still be running; its outcomes reach the
+no call is still marked `(hands-off)`, and set `status: agreed`. Research may still be running; its outcomes reach the
 spec through step 4 and the review.
 
 **Small tier:** go to step 8 and review the spec alone.
 
 ### 7. Write `plan.yaml`
+
+Build the plan from `spec.md` as read from disk, not from the conversation.
+What the plan needs and the spec lacks goes into the spec first, as an edit
+for step 9.
 
 1. Run `milestoned-plan-dag --version`. When it is missing, stop and tell
    the user: `kentra-rpir needs milestoned-plan-dag 0.5.0 or later: brew upgrade kentra-io/tap/milestoned-plan-dag`.
@@ -288,7 +324,8 @@ Wait until every critical premise's job has reported, then:
      record it: a line in the spec's `<!-- writer-gaps -->` comment, or in a
      `# writerGaps:` comment block at the end of `plan.yaml`.
    - **decision:** stop. Ask the user each question with its options, then
-     edit the documents to match their answers.
+     edit the documents in place to match their answers. In hands-off mode,
+     take the option you recommend as a `(hands-off)` call.
    - **unchecked claims:** queue each new or reopened one as a premise, as in
      step 4, and read its Conclusion against the documents when it arrives.
      A claim with a premise id and no reopen is already settled.
@@ -319,7 +356,8 @@ Once the spec is `agreed`, its status stays `agreed` through every edit.
 
 The user approves the plan; at the small tier, the reviewed spec. Then:
 
-1. Make sure Open questions is empty and every premise has a status. Wait
+1. Make sure Open questions is empty, no call is still marked
+   `(hands-off)`, and every premise has a status. Wait
    for running research jobs and diff reviews of this change, or tell the
    user which you drop. When the user approves with an edit still
    unreviewed, add `unreviewed: <edit>, approved by the user <date>` to the
@@ -357,5 +395,5 @@ The stage is done when the change folder is committed and the spec says
 | "I'll show the lead how, with a code sketch" | The milestone says what and why. The lead reads the repo and decides how. |
 | "Ten milestones keep each one small" | A milestone is a deliverable a reviewer could merge on its own. Most changes need 3–8. |
 | "`check: go test ./internal/foo/...`" | Use the repo's standard check. A narrowed check hides regressions. |
-| "The reviewer flagged a decision, but I know the answer" | A decision goes to the user. |
+| "The reviewer flagged a decision, but I know the answer" | A decision goes to the user; in hands-off mode it is a `(hands-off)` call, listed for the user later. |
 | "Milestone 2 comes after 1 in the file, so it waits for 1" | Order creates no edge. A milestone waits only for what its `depends-on` lists. |

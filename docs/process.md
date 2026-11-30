@@ -56,7 +56,7 @@ and names `scripts/migrate-layout.sh`; see [The change folder](#the-change-folde
    | Judgement | Made by | Checked by |
    |---|---|---|
    | Spec and plan | the user decides; the main session drafts | one fresh reviewer of spec and plan together, then a diff review per edit of substance |
-   | A critical premise | the spike that settles it | the advisor, which re-runs only the decisive experiment |
+   | A critical premise | the session, by a citation; else the spike that settles it | the reviewer, who opens the cited place; for a spike, the advisor, which re-runs only the decisive experiment |
    | A milestone | its lead | a fresh verifier, independent of the lead |
    | The change | the user's code review | the retro over the session transcripts |
 4. **The process records itself.** The planning sessions are kept as a trimmed log
@@ -302,8 +302,9 @@ Every premise carries:
   fixed inside one milestone;
 - a **status**: `verified`, `refuted` or `unverified`;
 - its **evidence**: a link to the research report that settles it, with the
-  source kinds it rests on, or `docs: <URL or file:line@version>` for a direct
-  read, or `—` while it is open.
+  source kinds it rests on, or a citation naming its source, version and exact
+  place (`docs: <URL>@<version>`, `file:line@<commit>`, or the command run and
+  its date), or `—` while it is open.
 
 Spec premises are numbered `P1`, `P2`, …; plan premises `PL1`, `PL2`, …, so they
 never collide. A premise with evidence is never researched again unless an edit
@@ -318,7 +319,16 @@ One session writes both documents of a change: `spec.md`, which the user agrees,
 then at the standard tier a coarse `plan.yaml`, which the user approves. The user
 decides intent; the session drafts, researches what the change assumes, and
 writes it down. It asks the user only about intent, never about facts it can look
-up.
+up. `spec.md` is the live state of the conversation: each answer, decision or
+reversal is written into its section in place, in the turn it happens, and the
+plan is built from `spec.md` as read from disk.
+
+**Hands-off mode** starts when the user says the session goes hands-off. The
+session then makes the calls it would otherwise ask about (open design choices,
+review decision findings, announced defaults, scope changes) within the user's
+stated scope, and marks each `(hands-off)` in the spec. Before the spec is agreed
+or the plan approved, it lists every marked call for the user to confirm or
+reverse.
 
 1. **Set up.** Run `scripts/stage-start.sh`. On first use in a project, ask the
    tracker, constitution and `track` questions and write `rpir/config.yaml`. Make
@@ -338,22 +348,27 @@ up.
      under the same key, renamed, or given a new version.
    - **Version pins:** what each pin means: exact, minimum, or newest compatible.
 
-   Each open design choice gets two or three options with trade-offs and a recommendation.
-   Each premise goes into the ledger the moment it surfaces.
+   Each open design choice gets two or three options with trade-offs and a
+   recommendation, and is recorded once a user message names the choice; an
+   announced default stays an open question until then. Each premise goes into
+   the ledger the moment it surfaces. A claim that behaviour stays as it is names
+   its baseline: the released version or commit production runs.
 3. **Propose the tier**, with a one-line reason. The user confirms.
 4. **Research the premises** in the background, through the
-   [research pool](#research-pool), while the conversation goes on. Every
-   critical premise about an outside system is queued as a spike. A normal premise
-   gets a docs check only. The session settles a premise itself only when it is
-   about this repo's own code, or when it is normal and one or two reads of an
-   official doc settle it. On each job's Conclusion it updates the premise's row:
+   [research pool](#research-pool), while the conversation goes on. The session
+   settles a premise itself by citation when official docs or source code at the
+   version in question state it directly; the Evidence names the source, version
+   and exact place, which the reviewer opens. Every other premise is queued: a
+   critical one as a spike, a normal one as a docs check. On each job's Conclusion it updates the premise's row:
    status from the verdict, evidence as a link to the report. A refuted premise
    goes to the user, and so does a critical one left unverified, as a decision.
    A normal premise left unverified goes to the user too, who may ask for a
-   spike.
-5. **Write `spec.md`** from `templates/spec.md` and show it section by section.
+   spike. In hands-off mode the session makes these calls itself and marks them
+   `(hands-off)`.
+5. **Write `spec.md`:** complete the sections step 2 has not filled, and show it
+   section by section.
 6. **Agree the spec.** Only the user's explicit agreement sets `status: agreed`,
-   with Open questions empty. A small-tier change goes on to the joint review.
+   with Open questions empty and no call still marked `(hands-off)`. A small-tier change goes on to the joint review.
 7. **Write `plan.yaml`** (standard tier), as described under
    [Coarse plans](#coarse-plans). Validate it with `milestoned-plan-dag validate`,
    then show one line per milestone and the DAG from `milestoned-plan-dag resolve`,
@@ -487,8 +502,9 @@ the plan's `rules` call for).
 "no":
 
 - **Spec:** every decision the session reached is in the spec, and nothing it did
-  not reach; every premise has an importance, a status and evidence, and every
-  critical premise about an outside system links a report; nothing relies on a
+  not reach; every premise has an importance, a status and evidence, every
+  critical premise's citation says what its row claims, and every baseline names
+  the version production runs; nothing relies on a
   refuted premise; requirements are testable; non-goals are complete; Layout and
   Abstractions are given; every pin says what it means; Open questions is empty.
   Two checks catch what only the user caught before:

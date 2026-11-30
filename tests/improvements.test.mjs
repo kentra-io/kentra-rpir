@@ -101,9 +101,18 @@ test('re-run replaces', () => {
   const s = sandbox();
   s.record([fresh({ findingId: 'F1' }), fresh({ findingId: 'F2', title: 'Class B' })]);
   assert.deepEqual(s.list().map((c) => c.occurrenceCount), [1, 1]);
-  s.record([{ ...occ({ findingId: 'F1' }), id: 'class-a' }]);
+  s.ok(['record', '--scope', 'project', '--project-id', 'p', '--change', 'c1'], JSON.stringify([{ ...occ({ findingId: 'F1' }), id: 'class-a' }]));
   const byId = Object.fromEntries(s.list().map((c) => [c.id, c.occurrenceCount]));
   assert.deepEqual(byId, { 'class-a': 1, 'class-b': 0 });
+});
+
+test('unkeyed record appends by findingId', () => {
+  const s = sandbox();
+  s.record([fresh({ findingId: 'F1' }), fresh({ findingId: 'F2', title: 'Class B' })]);
+  s.record([{ ...occ({ findingId: 'F1', count: 3 }), id: 'class-a' }, fresh({ findingId: 'F3', title: 'Class C' })]);
+  const byId = Object.fromEntries(s.list().map((c) => [c.id, c.occurrenceCount]));
+  assert.deepEqual(byId, { 'class-a': 1, 'class-b': 1, 'class-c': 1 });
+  assert.equal(s.list().find((c) => c.id === 'class-a').totals.count, 3);
 });
 
 test('re-run with no findings clears the earlier record', () => {

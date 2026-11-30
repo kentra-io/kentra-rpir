@@ -116,7 +116,7 @@ research/models-review-split-context.md, research/external/index.md):
    - Its working files stay out of git.
 4. **Spike reports.** Spike reports are committed in the change folder at
    `research/<slug>.md`. The experiment files stay in the gitignored
-   `research/spikes/<slug>/`. This is the plugin's default. A project that
+   `.local/spikes/<slug>/`. This is the plugin's default. A project that
    commits no kentra-rpir artifacts, such as project-a-workspace, simply never commits
    them. The planning session reads each report's conclusions and updates
    the premise rows.
@@ -380,7 +380,7 @@ research:
   maxParallel: 4
   maxLookups: 4
   dir: docs/research
-  index: docs/research/index.jsonl
+  index: rpir/research/index.jsonl
 ```
 
 ## Decided since the first draft

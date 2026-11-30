@@ -1,6 +1,6 @@
 # Implementation report — Retro learning, multi-repo plans, one rpir/ folder and a pluggable audit
 
-- **Change:** docs/changes/2026-11-14-retro-learning-multi-repo · **Tier:** standard
+- **Change:** rpir/changes/2026-11-14-retro-learning-multi-repo · **Tier:** standard
 - **Branch:** `kentra-rpir: rpir/2026-11-14-retro-learning-multi-repo`, `milestoned-plan-dag: rpir/2026-11-14-retro-learning-multi-repo` · **Pull request:** none
 - **Orchestrator session:** `<session-id>` · **Models:** orchestrator opus, lead opus, implementer sonnet, verifier opus
 - **Plugin:** kentra-rpir 0.6.2 (running), 0.7.0 (built) · **Claude Code:** 2.1.325 · **maxParallel:** 3

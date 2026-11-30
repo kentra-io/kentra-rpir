@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/kentra-io/milestoned-plan-dag/v0.4.0/schema/plan.schema.json
 schemaVersion: 0.4.0
 description: |
-  Builds docs/changes/2026-11-14-retro-learning-multi-repo/spec.md. Read the
+  Builds rpir/changes/2026-11-14-retro-learning-multi-repo/spec.md. Read the
   spec first: its Requirements (numbered 1–35), Layout, Abstractions and
   Design hold every decision. analysis.md in the same folder is the evidence
   behind Problem; read it only when a requirement's reason is unclear.
@@ -350,7 +350,7 @@ milestones:
       `tests/{demo,planning-log,research-queue,sessions,commit-change}.test.sh`,
       `tests/check-templates.sh`, `tests/demo/fixture/**`,
       `workflows/spec-retro.js`. `README.md` is left to M8. This
-      repository's own `.kentra-rpir.yaml` and `docs/changes/` stay as they
+      repository's own `.kentra-rpir.yaml` and `rpir/changes/` stay as they
       are.
 
       Risks: the pane tests run only with `claude` on PATH (the check

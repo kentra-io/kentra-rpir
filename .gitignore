@@ -6,8 +6,8 @@
 .kentra-rpir/
 .worktrees/
 
-# research spikes live in the change folder and never reach git
-docs/changes/*/research/spikes/
-
 # Claude Code lays the mod API types here when it loads the plugin
 .claude-plugin/types/
+
+# rpir's machine-local state: spikes, sessions, reviewed copies, implement state
+rpir/**/.local/

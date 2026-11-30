@@ -1,4 +1,4 @@
 # kentra-rpir project configuration. Missing keys take the defaults in templates/kentra-rpir.yaml.
-changesDir: docs/changes            # where change folders live
+project: kentra-rpir
 tracker: none                       # none | github | jira
 constitution: false                 # true: the plan stage and its reviewer read constitution/constitution.md

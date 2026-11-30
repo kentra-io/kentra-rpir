@@ -1,6 +1,6 @@
 # Implementation report — Milestone graph pane for implement runs
 
-- **Change:** docs/changes/2026-10-16-milestone-graph-pane
+- **Change:** rpir/changes/2026-10-16-milestone-graph-pane
 - **Branch:** rpir/milestone-graph-pane · **Pull request:** https://github.com/kentra-io/kentra-rpir/pull/23
 - **Orchestrator session:** <session-id> · **Models:** implementer sonnet, verifier opus, orchestrator opus
 - **Plugin:** kentra-rpir 0.5.0 · **Claude Code:** 2.1.301

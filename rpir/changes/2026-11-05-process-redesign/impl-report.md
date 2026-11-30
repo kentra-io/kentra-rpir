@@ -1,6 +1,6 @@
 # Implementation report — kentra-rpir process redesign
 
-- **Change:** docs/changes/2026-11-05-process-redesign · **Tier:** standard
+- **Change:** rpir/changes/2026-11-05-process-redesign · **Tier:** standard
 - **Branch:** retro-project-a-change (integration, local only) · **Pull request:** none
 - **Orchestrator session:** <session-id> · **Models:** orchestrator opus, lead opus, implementer sonnet, verifier opus
 - **Plugin:** kentra-rpir 0.5.4 → 0.6.0 · **Claude Code:** 2.1.318 · **maxParallel:** 1 (milestones were chained)

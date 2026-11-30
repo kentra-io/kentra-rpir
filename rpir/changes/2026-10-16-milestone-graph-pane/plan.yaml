@@ -57,7 +57,7 @@ description: |
   runs, when `claude` is on PATH, `claude plugin validate .` and
   `claude plugin test` on a staged temp copy of `.claude-plugin/plugin.json`,
   `hooks/` and `types/` (a test run at the repo root would also pick up the
-  gitignored spike plugins under `docs/changes/*/research/spikes/`, PL1).
+  gitignored spike plugins under `rpir/changes/*/.local/spikes/`, PL1).
   So mod tests live under `hooks/test/` and import only from `hooks/` and
   `types/`. Every milestone keeps it green.
 
@@ -195,7 +195,7 @@ milestones:
       `claude plugin test <dir>` runs every `*.test.ts(x)` under `<dir>`; it
       ignores `.gitignore` and has no option to narrow it (probed on Claude
       Code 2.1.301). The main checkout holds gitignored spike plugins under
-      `docs/changes/*/research/spikes/` whose tests fail on purpose (their
+      `rpir/changes/*/.local/spikes/` whose tests fail on purpose (their
       `REPORT` tests), so `claude plugin test .` at the repo root fails there.
       `tests/run.sh` therefore copies `.claude-plugin/plugin.json`, `hooks/`
       and `types/` into a fresh temp folder and runs `claude plugin test` on
@@ -588,7 +588,7 @@ milestones:
         line in the file wins (the file is append-only, so last = newest). A
         change folder holding spaces is not supported (sessions.sh does not
         support it either). The skill writes the folder relative to the
-        project root (for example `docs/changes/2026-10-16-milestone-graph-pane`),
+        project root (for example `rpir/changes/2026-10-16-milestone-graph-pane`),
         but an absolute one is accepted.
       - **Project root.** `loadPlan` resolves every path against
         `await $.session.root()` (the session's project root, absolute; a
@@ -686,7 +686,7 @@ milestones:
         - name: hooks/test/plan.test.ts::loadPlan reports a missing entry
           given: "three stub engines cast to `EngineInterface` (PL3): one whose `fs.read` rejects for `.kentra-rpir/sessions.map`; one whose sessions.map has no `implement` entry for the asked session id; one whose entry names a change folder with no readable `plan.yaml`"
           when: loadPlan runs on each
-          then: "it resolves, never throws, with `{ plan: null, error: 'cannot read .kentra-rpir/sessions.map' }` for the first, `{ plan: null, error: 'no implement entry for this session in .kentra-rpir/sessions.map' }` for the second and `{ plan: null, error: 'cannot read docs/changes/2026-10-16-milestone-graph-pane/plan.yaml' }` for the third (each error is one line)"
+          then: "it resolves, never throws, with `{ plan: null, error: 'cannot read .kentra-rpir/sessions.map' }` for the first, `{ plan: null, error: 'no implement entry for this session in .kentra-rpir/sessions.map' }` for the second and `{ plan: null, error: 'cannot read rpir/changes/2026-10-16-milestone-graph-pane/plan.yaml' }` for the third (each error is one line)"
       paths:
         - hooks/plan.ts
         - hooks/vendor/**
@@ -764,12 +764,12 @@ milestones:
           const OTHER = '9f8e7d6c-0000-4000-8000-000000000001'
 
           const SESSIONS_MAP = [
-            `${SELF} docs/changes/2026-10-01-old spec`,
-            `${SELF} docs/changes/2026-10-01-old plan`,
-            `${OTHER} docs/changes/2026-10-05-other implement`,
-            `${SELF} docs/changes/2026-10-01-old implement`,
-            `${SELF}   docs/changes/2026-10-16-milestone-graph-pane   implement\r`,
-            `${OTHER} docs/changes/2026-10-09-later implement`,
+            `${SELF} rpir/changes/2026-10-01-old spec`,
+            `${SELF} rpir/changes/2026-10-01-old plan`,
+            `${OTHER} rpir/changes/2026-10-05-other implement`,
+            `${SELF} rpir/changes/2026-10-01-old implement`,
+            `${SELF}   rpir/changes/2026-10-16-milestone-graph-pane   implement\r`,
+            `${OTHER} rpir/changes/2026-10-09-later implement`,
             '',
             'stray-line-with-one-field',
           ].join('\n')
@@ -842,16 +842,16 @@ milestones:
           const isOneLine = (s: string) => s.length > 0 && !/[\r\n]/.test(s)
 
           test("findChangeFolder picks this session's newest implement line", async () => {
-            expect(findChangeFolder(SESSIONS_MAP, SELF)).toBe('docs/changes/2026-10-16-milestone-graph-pane')
-            expect(findChangeFolder(SESSIONS_MAP, OTHER)).toBe('docs/changes/2026-10-09-later')
+            expect(findChangeFolder(SESSIONS_MAP, SELF)).toBe('rpir/changes/2026-10-16-milestone-graph-pane')
+            expect(findChangeFolder(SESSIONS_MAP, OTHER)).toBe('rpir/changes/2026-10-09-later')
             expect(findChangeFolder(SESSIONS_MAP, 'no-such-session')).toBe(null)
             expect(findChangeFolder('', SELF)).toBe(null)
           })
 
           test('parsePlanYaml reads milestones and edges', async () => {
-            const g = parsePlanYaml(PLAN, 'The title', 'docs/changes/x')
+            const g = parsePlanYaml(PLAN, 'The title', 'rpir/changes/x')
             expect(g.title).toBe('The title')
-            expect(g.changeFolder).toBe('docs/changes/x')
+            expect(g.changeFolder).toBe('rpir/changes/x')
             expect(g.milestones).toEqual([
               { number: 1, slug: 'mod-scaffold', goal: 'The plugin ships a loadable mod', dependsOn: [] },
               { number: 2, slug: 'plan-source', goal: 'Reads the plan: quoted goal', dependsOn: ['mod-scaffold'] },
@@ -864,7 +864,7 @@ milestones:
             for (const bad of ['milestones: [unclosed', 'a: b: c', 'just a sentence', 'schemaVersion: 0.3.0\nmilestones: []\n', '']) {
               let message: string | null = null
               try {
-                parsePlanYaml(bad, 't', 'docs/changes/x')
+                parsePlanYaml(bad, 't', 'rpir/changes/x')
               } catch (err) {
                 expect(err instanceof Error).toBe(true)
                 message = (err as Error).message
@@ -874,9 +874,9 @@ milestones:
           })
 
           test('parseSpecTitle', async () => {
-            expect(parseSpecTitle(SPEC, 'docs/changes/2026-10-16-milestone-graph-pane')).toBe('Milestone graph pane for implement runs')
+            expect(parseSpecTitle(SPEC, 'rpir/changes/2026-10-16-milestone-graph-pane')).toBe('Milestone graph pane for implement runs')
             expect(parseSpecTitle('---\ntitle: "Quoted: title"\n---\n', 'x')).toBe('Quoted: title')
-            expect(parseSpecTitle('## Problem\n\ntitle: not frontmatter\n', 'docs/changes/2026-10-16-milestone-graph-pane/'))
+            expect(parseSpecTitle('## Problem\n\ntitle: not frontmatter\n', 'rpir/changes/2026-10-16-milestone-graph-pane/'))
               .toBe('2026-10-16-milestone-graph-pane')
           })
 
@@ -905,11 +905,11 @@ milestones:
 
             const noPlan = await loadPlan(stub({ '/proj/.kentra-rpir/sessions.map': SESSIONS_MAP }), SELF)
             expect(noPlan.plan).toBe(null)
-            expect(noPlan.error).toBe('cannot read docs/changes/2026-10-16-milestone-graph-pane/plan.yaml')
+            expect(noPlan.error).toBe('cannot read rpir/changes/2026-10-16-milestone-graph-pane/plan.yaml')
           })
 
           test('loadPlan reads the plan and the title through $.fs', async () => {
-            const folder = 'docs/changes/2026-10-16-milestone-graph-pane'
+            const folder = 'rpir/changes/2026-10-16-milestone-graph-pane'
             const ok = await loadPlan(stub({
               '/proj/.kentra-rpir/sessions.map': SESSIONS_MAP,
               [`/proj/${folder}/plan.yaml`]: PLAN,
@@ -1401,7 +1401,7 @@ milestones:
           function planOf(ms: Array<[number, string, string[]]>): PlanGraph {
             return {
               title: 'T',
-              changeFolder: 'docs/changes/x',
+              changeFolder: 'rpir/changes/x',
               milestones: ms.map(([number, slug, dependsOn]) => ({ number, slug, goal: `goal ${slug}`, dependsOn })),
             }
           }
@@ -3188,9 +3188,9 @@ milestones:
           const PANE = 'rpir-graph'
           const SELECTION = { plugin: 'kentra-rpir', key: 'selection' } as const
           const FILES: Record<string, string> = {
-            '.kentra-rpir/sessions.map': 'S1 docs/changes/demo implement\n',
-            'docs/changes/demo/spec.md': '---\ntitle: Demo change\n---\n',
-            'docs/changes/demo/plan.yaml': [
+            '.kentra-rpir/sessions.map': 'S1 rpir/changes/demo implement\n',
+            'rpir/changes/demo/spec.md': '---\ntitle: Demo change\n---\n',
+            'rpir/changes/demo/plan.yaml': [
               'schemaVersion: 0.3.0',
               'description: Demo',
               'milestones:',
@@ -3355,9 +3355,9 @@ milestones:
           const planYaml = (count: number) =>
             `schemaVersion: 0.3.0\ndescription: Demo\nmilestones:\n${MILESTONES.slice(0, count).join('')}`
           const filesWithPlan = (count: number): Record<string, string | undefined> => ({
-            '.kentra-rpir/sessions.map': 'S0 docs/changes/old implement\nS1 docs/changes/demo implement\n',
-            'docs/changes/demo/spec.md': '---\ntitle: Demo change\n---\n\n## Problem\n',
-            'docs/changes/demo/plan.yaml': planYaml(count),
+            '.kentra-rpir/sessions.map': 'S0 rpir/changes/old implement\nS1 rpir/changes/demo implement\n',
+            'rpir/changes/demo/spec.md': '---\ntitle: Demo change\n---\n\n## Problem\n',
+            'rpir/changes/demo/plan.yaml': planYaml(count),
           })
           const implPrompt = (n: number, slug: string) =>
             `You are implementing milestone M${n} \`${slug}\` of the change "Demo change".\n\nWork only in /x.`
@@ -3512,7 +3512,7 @@ milestones:
             const kit = setup(on, filesWithPlan(2))
             await spawn($, implPrompt(1, 'a'), 'tu-1')
             expect((await runOf($))!.plan!.milestones).toHaveLength(2)
-            kit.files['docs/changes/demo/plan.yaml'] = planYaml(3)
+            kit.files['rpir/changes/demo/plan.yaml'] = planYaml(3)
             await spawn($, implPrompt(2, 'b'), 'tu-2')
             expect((await runOf($))!.plan!.milestones).toHaveLength(3)
           })
@@ -3597,7 +3597,7 @@ milestones:
           [ ] Run the mod's tests from the repo root (`tests/run.sh` runs them on
           a staged copy of `.claude-plugin/plugin.json`, `hooks/` and `types/`:
           a root `claude plugin test .` also picks up the gitignored spike
-          tests under `docs/changes/*/research/spikes/`, premise PL1 refuted):
+          tests under `rpir/changes/*/.local/spikes/`, premise PL1 refuted):
 
           ```sh
           sh tests/run.sh

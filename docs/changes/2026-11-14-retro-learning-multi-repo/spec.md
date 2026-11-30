@@ -1,7 +1,7 @@
 ---
 title: Retro learning, multi-repo plans, one rpir/ folder and a pluggable audit
 type: feature            # feature | bug | chore
-status: in-review          # draft | agreed | planned | implementing | in-review | done
+status: done               # draft | agreed | planned | implementing | in-review | done
 tier: standard           # small | standard — proposed by the planning session, confirmed by the user
 issue:                   # tracker link, when a tracker is configured
 planningLog: planning-log.jsonl   # the trimmed planning session, written when the plan is approved

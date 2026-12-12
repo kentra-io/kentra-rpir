@@ -129,3 +129,99 @@ func TestRebuildEqualsIncremental(t *testing.T) {
 		t.Fatalf("rebuilt:\n%s\nincremental:\n%s", got, want)
 	}
 }
+
+func TestDeriveRunEvents(t *testing.T) {
+	start := ev(5, "milestone-started", F{"slug": "a", "worktree": "w", "branch": "b", "base": "x"})
+	tests := []struct {
+		name  string
+		evs   []events.Event
+		check func(State) bool
+	}{
+		{"dropped started", seq(added(2, "a", false), start, lead(6, "l1"), lead(7, "l2"), ev(8, "milestone-dropped", F{"slug": "a"})), func(s State) bool {
+			return len(s.Milestones) == 0 && len(s.Dropped) == 1 && s.Dropped[0] == Dropped{Slug: "a", Lead: "l2", Worktree: "w", Branch: "b"}
+		}},
+		{"dropped unstarted", seq(added(2, "a", false), ev(8, "milestone-dropped", F{"slug": "a"})), func(s State) bool {
+			return len(s.Milestones) == 0 && len(s.Dropped) == 0
+		}},
+		{"cleaned", seq(added(2, "a", false), start, ev(8, "milestone-dropped", F{"slug": "a"}), ev(9, "milestone-cleaned", F{"slug": "a"})), func(s State) bool {
+			return len(s.Dropped) == 0
+		}},
+		{"claim", seq(ev(2, "claim-taken", F{"stage": "implement", "sha": "abc", "label": "L"})), func(s State) bool {
+			return s.Claim != nil && s.Claim.Label == "L" && s.Claim.At == "2026-01-01T00:00:02Z" && s.ClaimSHA == "abc"
+		}},
+		{"claim released", seq(ev(2, "claim-taken", F{"sha": "abc"}), ev(3, "claim-released", nil)), func(s State) bool {
+			return s.Claim == nil && s.ClaimSHA == ""
+		}},
+		{"repo head and done head", seq(ev(2, "repo-added", F{"repo": "r", "integration": "i", "branch": "b", "base": "x"}), ev(3, "repo-head", F{"repo": "r", "head": "h1"}), added(4, "a", true), ev(5, "milestone-done", F{"slug": "a", "head": "h2"})), func(s State) bool {
+			return s.RunStarted && s.Repos["r"].Head == "h2" && s.Repos["r"].Integration == "i"
+		}},
+		{"contractChanged cleared by agent-added", seq(added(2, "a", false), ev(3, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}), ev(4, "milestone-updated", F{"slug": "a"}), lead(5, "l")), func(s State) bool {
+			return !s.Milestones["a"].ContractChanged && s.Milestones["a"].Started
+		}},
+		{"contractChanged kept", seq(added(2, "a", false), ev(3, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}), ev(4, "milestone-updated", F{"slug": "a", "contract": "k2"})), func(s State) bool {
+			m := s.Milestones["a"]
+			return m.ContractChanged && m.Contract == "k2" && m.DependsOn != nil && m.Agents != nil
+		}},
+		{"imported", []events.Event{ev(1, "change-imported", F{"status": "implementing"})}, func(s State) bool {
+			return s.ImportedStatus == "implementing" && !s.RunStarted
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Derive(tc.evs)
+			if err != nil || !tc.check(s) {
+				t.Fatalf("%+v, %v", s, err)
+			}
+		})
+	}
+}
+
+func TestRebuildEqualsIncrementalRun(t *testing.T) {
+	dir := t.TempDir()
+	log := seq(
+		added(2, "a", false), added(3, "b", false, "a"), added(4, "c", true),
+		ev(5, "agent-started", F{"id": "l"}),
+		lead(6, "l"),
+		ev(7, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}),
+		outcome(8, "l", "DONE"), verifier(9), outcome(10, "v", "PASS"),
+		ev(11, "milestone-blocked", F{"slug": "b", "reason": "r"}),
+		ev(12, "milestone-done", F{"slug": "a"}),
+	)
+	for _, e := range log {
+		if _, err := Update(dir, func(State) ([]events.Event, error) { return []events.Event{e}, nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(Path(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(Path(dir))
+	evs, err := events.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Derive(evs)
+	if err != nil || Write(dir, s) != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(Path(dir))
+	if string(got) != string(want) {
+		t.Fatalf("rebuild differs:\n%s\n%s", got, want)
+	}
+}
+
+func TestUpdateErrorAppendsNothing(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Update(dir, func(State) ([]events.Event, error) { return []events.Event{created()}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(dir, func(State) ([]events.Event, error) {
+		return []events.Event{ev(2, "issue-set", F{"issue": "x"})}, errors.New("no")
+	}); err == nil {
+		t.Fatal("want error")
+	}
+	if evs, _ := events.Read(dir); len(evs) != 1 {
+		t.Fatalf("%d events", len(evs))
+	}
+}

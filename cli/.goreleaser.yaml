@@ -1,20 +1,16 @@
 # Release flow: push a plugin `vX.Y.Z` tag; .github/workflows/release.yml runs
-# `goreleaser release --config cli/.goreleaser.yaml` from the repo root. The
-# rpir version equals the plugin version.
-# Local dry run: goreleaser release --snapshot --clean --skip=publish --config cli/.goreleaser.yaml
+# goreleaser in `cli/`. The rpir version equals the plugin version.
+# Local dry run: cd cli && goreleaser release --snapshot --clean --skip=publish
 version: 2
 
 project_name: rpir
 
 before:
   hooks:
-    - sh -c 'cd cli && go mod download'
+    - go mod download
 
 builds:
   - id: rpir
-    # GoReleaser runs from the repo root so LICENSE and README.md resolve; it
-    # rejects `../` archive paths.
-    dir: cli
     main: ./cmd/rpir
     binary: rpir
     env:
@@ -40,9 +36,9 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats:
       - tar.gz
+    # Binary only: GoReleaser cannot archive files outside `cli/`.
     files:
-      - LICENSE
-      - README.md
+      - none*
 
 checksum:
   name_template: "checksums.txt"

@@ -24,7 +24,8 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean --config cli/.goreleaser.yaml
+          args: release --clean
+          workdir: cli
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

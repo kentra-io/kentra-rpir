@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -65,10 +66,13 @@ func TestStatusCommitsOnlyAtBoundaries(t *testing.T) {
 	testtool.Git(t, work, "branch", "rpir/"+slug)
 
 	for _, s := range []string{"implementing", "in-review"} {
-		n := testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug)
+		n, err := strconv.Atoi(testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug))
+		if err != nil {
+			t.Fatal(err)
+		}
 		mustRun(t, work, "change", "status", name, s)
-		if got := testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug); got == n {
-			t.Fatalf("%s added no commit", s)
+		if got := testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug); got != strconv.Itoa(n+1) {
+			t.Fatalf("%s: want %d commits on rpir/%s, got %s", s, n+1, slug, got)
 		}
 		for _, f := range strings.Fields(testtool.Git(t, work, "show", "--name-only", "--format=", "rpir/"+slug)) {
 			if !strings.HasPrefix(f, "rpir/changes/"+name+"/") {
@@ -145,10 +149,13 @@ func TestCancelCommitsOnlyTheSpec(t *testing.T) {
 	mustRun(t, work, "change", "status", two, "implementing")
 	write(t, filepath.Join(work, "other.txt"), "two\n")
 
-	before := testtool.Git(t, work, "rev-list", "--count", "main")
+	before, err := strconv.Atoi(testtool.Git(t, work, "rev-list", "--count", "main"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	mustRun(t, work, "change", "cancel", one)
-	if got := testtool.Git(t, work, "rev-list", "--count", "main"); got == before {
-		t.Fatal("no commit on main")
+	if got := testtool.Git(t, work, "rev-list", "--count", "main"); got != strconv.Itoa(before+1) {
+		t.Fatalf("want %d commits on main, got %s", before+1, got)
 	}
 	spec1 := "rpir/changes/" + one + "/spec.md"
 	if got := testtool.Git(t, work, "show", "--name-only", "--format=", "main"); got != spec1 {

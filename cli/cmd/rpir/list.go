@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/kentra-io/kentra-rpir/cli/internal/claim"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 )
 
@@ -19,6 +20,7 @@ type listed struct {
 	Milestones map[string]int `json:"milestones"`
 	Epic       string         `json:"epic,omitempty"`
 	Changes    []epicChange   `json:"changes,omitempty"`
+	Claim      *claim.Claim   `json:"claim,omitempty"`
 }
 
 func cmdList(c *ctx, args []string) error {
@@ -36,6 +38,14 @@ func cmdList(c *ctx, args []string) error {
 		return err
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	claims := map[string]claim.Claim{}
+	if cs, err := claim.List(c.root); err != nil {
+		fmt.Fprintf(os.Stderr, "rpir: warning: claims unavailable: %v\n", err)
+	} else {
+		for _, cl := range cs {
+			claims[cl.Change] = cl
+		}
+	}
 	items := []listed{}
 	failed := false
 	for _, e := range entries {
@@ -56,6 +66,9 @@ func cmdList(c *ctx, args []string) error {
 			ms[m.Status]++
 		}
 		it := listed{Change: rel, Title: s.Title, Type: str(fm, "type"), Status: s.Status, Milestones: ms, Epic: str(fm, "epic")}
+		if cl, ok := claims[e.Name()]; ok {
+			it.Claim = &cl
+		}
 		if it.Type == "epic" {
 			it.Changes = epicChanges(c.root, fm)
 		}
@@ -72,6 +85,9 @@ func cmdList(c *ctx, args []string) error {
 			fmt.Printf("%s  %s  milestones %d/%d", filepath.Base(it.Change), it.Status, it.Milestones["done"], it.Milestones["total"])
 			if it.Epic != "" {
 				fmt.Printf("  epic %s", it.Epic)
+			}
+			if it.Claim != nil {
+				fmt.Printf("  %s", claimText(*it.Claim))
 			}
 			fmt.Println()
 			for _, ch := range it.Changes {

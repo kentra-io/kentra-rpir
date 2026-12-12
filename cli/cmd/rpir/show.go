@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 
+	"github.com/kentra-io/kentra-rpir/cli/internal/claim"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
 )
@@ -30,17 +32,31 @@ func cmdShow(c *ctx, args []string) error {
 	}
 	fm, _ := spec.ReadFrontMatter(filepath.Join(c.root, rel, "spec.md"))
 	epic := str(fm, "epic")
+	var held *claim.Claim
+	if cs, err := claim.List(c.root); err != nil {
+		fmt.Fprintf(os.Stderr, "rpir: warning: claims unavailable: %v\n", err)
+	} else {
+		for _, cl := range cs {
+			if cl.Change == filepath.Base(rel) {
+				held = &cl
+			}
+		}
+	}
 	if *asJSON {
 		out, err := json.MarshalIndent(struct {
 			state.State
-			Epic string `json:"epic,omitempty"`
-		}{s, epic}, "", "  ")
+			Epic        string       `json:"epic,omitempty"`
+			RemoteClaim *claim.Claim `json:"remoteClaim"`
+		}{s, epic, held}, "", "  ")
 		fmt.Println(string(out))
 		return err
 	}
 	fmt.Printf("change: %s\ntitle: %s\nstatus: %s\nstep: %s\n", s.Change, s.Title, s.Status, s.Step)
 	if epic != "" {
 		fmt.Printf("epic: %s %s\n", epic, epicOf(c.root, epic))
+	}
+	if held != nil {
+		fmt.Printf("claim: %s for %s, %s ago\n", held.Label, held.Stage, claim.Age(held.At))
 	}
 	return nil
 }

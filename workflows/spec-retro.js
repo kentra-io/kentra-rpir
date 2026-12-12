@@ -1,7 +1,7 @@
 export const meta = {
   name: 'spec-retro',
   description: 'Retro of one kentra-rpir change from its session transcripts: pre-pass signals, blind per-milestone readers, synthesis with fault classes, reconciliation of the implementation report, spec-retro.md, and registry recording',
-  whenToUse: 'Run by the kentra-rpir review skill after implementation',
+  whenToUse: 'Run by the kentra-rpir complete skill after review',
   phases: [
     { title: 'Prepass', detail: 'lead, implementer and verifier signals and skeletons from each implement session; planning cost per role, split where the plan skill loads' },
     { title: 'Read', detail: 'one blind reader per milestone plus one for the planning sessions; troubled milestones read in full' },
@@ -18,6 +18,7 @@ export const meta = {
 //   template                          (required) absolute path of templates/spec-retro.md
 //   sessions    (required) [{ id, stage, path, missing? }]; stage may join stages with '+';
 //                          path null only when missing is true
+//   findings    (optional) string: the ## Self-review and ## Review tables of impl-report.md, verbatim (S and R rows); the readers never see the report itself
 //   planningLog (optional) absolute path of <change>/planning-log.jsonl
 //   milestones  (required) [{ number, slug, paths, diffRange, repo? }]; diffRange like <base>..<merge>;
 //                          repo is the absolute path of the milestone's repository checkout, default projectRoot
@@ -51,6 +52,10 @@ if (missing.length) log(`transcripts missing: ${missing.map(s => `${s.id} (${s.s
 if (!implSessions.length) log('no session has stage "implement" — pre-pass and reader signals will be empty')
 const anyRepo = args.milestones.some(m => m.repo)
 const repos = [...new Set(args.milestones.map(m => m.repo || args.projectRoot))]
+const findingRows = String(args.findings || '').trim()
+const FINDINGS_FACTS = findingRows
+  ? `- the Self-review and Review findings recorded for this change (S rows from the self-review, R rows from the user's code review), as facts to look for: where in the session the problem a row names was introduced, and whether an agent saw it and let it pass:\n${findingRows}`
+  : '- no Self-review and Review findings are recorded for this change'
 const milestoneList = args.milestones.map(m => `M${m.number} ${m.slug} — paths ${JSON.stringify(m.paths)}`).join('\n')
 
 // 1. Pre-pass
@@ -159,7 +164,7 @@ The plan stage starts where the plan skill first loads: a Skill tool_use whose i
 Report:
 - main: the main transcript's own freshTokens and wallMs on each side of planStartRef (beforePlan, planStage)
 - agents: every subagent dispatched in planning, with role, mode (reviewer: full or diff), job (a research job's id), parentId, part, description, model, transcript path, report (a spike's or researcher's path from its prompt's "Report:" line; for a fact job <research dir>/<report name>.md from the report name in its description${args.research?.dir ? `, the research dir being ${args.research.dir}` : ''}), freshTokens and agentMs. ${FRESH_TOKENS}
-- Workflow-tool runs: report each run started during planning as one agent entry with role "workflow", runId, description = its workflowName, part by line order: the main transcript's Workflow tool_result that names the runId comes before the plan skill's load line ("before plan") or after it ("plan stage"); when no line names it, compare the journal's startTime, in epoch milliseconds, with the load line's ISO timestamp converted to epoch milliseconds (jq: sub("[.][0-9]+Z$";"Z") | fromdateiso8601 * 1000), freshTokens = the fresh-token sum over the agent transcripts in subagents/workflows/<runId>/, workflowTokens = the journal's totalTokens, agentMs = its durationMs. Runs that started after the implement or review skill loaded are left out like everything else. Do not list a run's own agents separately.
+- Workflow-tool runs: report each run started during planning as one agent entry with role "workflow", runId, description = its workflowName, part by line order: the main transcript's Workflow tool_result that names the runId comes before the plan skill's load line ("before plan") or after it ("plan stage"); when no line names it, compare the journal's startTime, in epoch milliseconds, with the load line's ISO timestamp converted to epoch milliseconds (jq: sub("[.][0-9]+Z$";"Z") | fromdateiso8601 * 1000), freshTokens = the fresh-token sum over the agent transcripts in subagents/workflows/<runId>/, workflowTokens = the journal's totalTokens, agentMs = its durationMs. Runs that started after the implement, self-review, review or complete skill loaded are left out like everything else. Do not list a run's own agents separately.
 - questionRounds: an assistant turn that calls AskUserQuestion, or whose last text ends in a question, followed by a user message — one round per such exchange
 - statusResets: every \`status:\` edit to spec.md or plan.yaml that moves backwards in draft → agreed → planned → implementing → in-review → done, each as { from, to, ref: "<file>:<line>" }
 
@@ -297,6 +302,7 @@ ${args.plan ? `- the plan: ${args.plan}, with its \`# premises:\` and \`# writer
 ${args.research?.dir ? `- the research reports: ${args.research.dir}` : ''}
 ${args.research?.index ? `- the research index: ${args.research.index}` : ''}
 - the planning cost: ${JSON.stringify(planning)}
+${FINDINGS_FACTS}
 
 Look for:
 - work before the plan skill that belonged in the stage, or was wasted
@@ -333,6 +339,7 @@ Read:
 - the signals: ${JSON.stringify(s || 'none — the pre-pass found nothing for this milestone')}
 - the skeleton timeline: ${JSON.stringify(skeletons.get(m.slug) || [])}
 - the milestone's agents (role, description, transcript): ${JSON.stringify(agentList)}
+${FINDINGS_FACTS}
 ${args.planningLog ? `- the planning log, when a finding may trace back to the spec or plan: ${args.planningLog}` : ''}
 
 ${mode === 'full'
@@ -394,7 +401,7 @@ const planningResearch = reads[reads.length - 1]?.research || []
 const [synthesis, reconciliation] = await parallel([
   () => agent(`${ONLY_JOB}
 
-Merge the blind readers' findings for the change in ${args.changeDir} into one list. Merge duplicates; keep every distinct finding. Give each an id (F1, F2, …) and one fault class:
+Merge the blind readers' findings for the change in ${args.changeDir} into one list. Your main input is the Self-review and Review findings in ${args.implReport}, given below: ${findingRows ? 'match each S or R row to the readers\' transcript evidence, or keep it as its own finding with a fault class, and keep its id (S1, R1) in the merged finding\'s text so the trail is visible' : 'none are recorded for this change'}. Merge duplicates; keep every distinct finding. Give each an id (F1, F2, …) and one fault class:
 - SPEC: the spec was ambiguous or wrong, including a premise a research report settled wrongly
 - PLAN: the plan was ambiguous, wrong, or could not be built as written (a missing step, file, directory, type or pin)
 - SKILL: a skill, agent definition or prompt was missing, wrong or harmful
@@ -406,6 +413,8 @@ Give each finding a scope: \`plugin\` when the fix belongs in a kentra-rpir skil
 Give each finding its cost: \`count\` is its instances within this change; \`wallMinutes\`, \`tokens\` (fresh tokens) and \`userInterventions\` are what it cost, estimated from the readers' evidence and the cost JSON, 0 when not measurable.
 Write the outcome in two or three sentences from the verifier results in the readers' evidence — not from any report.
 
+Self-review and Review findings in ${args.implReport}:
+${findingRows || '(none recorded)'}
 Readers' output (JSON): ${readsJson}
 Planning cost (JSON): ${JSON.stringify(planning)}
 Implementation cost (JSON): ${implementationJson}
@@ -413,7 +422,7 @@ Research reports the planning reader listed (JSON): ${JSON.stringify(planningRes
 
 Also fill \`research\`: one entry per research report in that list — report, kind, verdict, confidence, what it rests on, whether it held up (held, contradicted or not tested) judged against the milestone readers' evidence, and the evidence.
 
-You are done when every reader finding is in exactly one merged finding.`,
+You are done when every reader finding and every S and R row is in exactly one merged finding.`,
     as('retro', { label: 'synthesis', phase: 'Synthesize', schema: SYNTH_SCHEMA })),
   () => agent(`${ONLY_JOB}
 

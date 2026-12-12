@@ -88,6 +88,7 @@ Gather the args:
     Its `paths` are the files `git diff --name-only <merge>^1..<merge>`
     lists. Its check is the repo's standard check, from `AGENTS.md`,
     `CLAUDE.md`, the README or the CI config.
+- **`findings`:** the `## Self-review` and `## Review` tables of `impl-report.md`, copied verbatim (S and R rows). The readers never open the report; this is how they get the rows.
 - **`improvements`:** `${CLAUDE_PLUGIN_ROOT}/scripts/improvements.mjs`.
 - **`projectId`:** `project:` in `rpir/config.yaml`.
 - **`changeDate`:** `date -r <path> +%F` of the newest transcript among the
@@ -108,6 +109,7 @@ Run the `kentra-rpir:spec-retro` workflow in the background with:
   "out": "<abs>/spec-retro.md", "template": "${CLAUDE_PLUGIN_ROOT}/templates/spec-retro.md",
   "sessions": [...], "planningLog": "<abs>/planning-log.jsonl", "research": {...},
   "milestones": [...],
+  "findings": "<the ## Self-review and ## Review tables of impl-report.md, verbatim>",
   "roles": { "prepass": <roles.prepass>, "reader": <roles.reader>, "retro": <roles.retro> },
   "versions": { "plugin": "<x.y.z>" },
   "improvements": "<abs improvements.mjs>", "projectId": "<project id>",

@@ -78,3 +78,42 @@ func TestUntracked(t *testing.T) {
 		t.Error("ignored rpir/ not untracked")
 	}
 }
+
+func TestFactoryNeedsTrackAndTracker(t *testing.T) {
+	testtool.GitEnv(t)
+	testtool.Require(t, "git")
+	mk := func(cfg string, repo bool, bare bool) string {
+		d := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(d, "rpir"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "rpir", "config.yaml"), []byte("factory: true\n"+cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if repo {
+			testtool.Git(t, d, "init", "-q")
+		}
+		if bare {
+			b := filepath.Join(t.TempDir(), "origin.git")
+			testtool.Git(t, d, "init", "-q", "--bare", b)
+			testtool.Git(t, d, "remote", "add", "origin", b)
+		}
+		return d
+	}
+	cases := []struct {
+		dir      string
+		code     int
+		has, not string
+	}{
+		{mk("tracker: none\n", false, false), 1, "tracker", ""},
+		{mk("track: false\ntracker: backlog\n", false, false), 1, "track", "tracker"},
+		{mk("track: true\ntracker: backlog\n", true, false), 1, "origin", ""},
+		{mk("track: true\ntracker: backlog\n", true, true), 0, "", ""},
+	}
+	for i, c := range cases {
+		_, e, code := testtool.Run(t, c.dir, "list")
+		if code != c.code || !strings.Contains(e, c.has) || (c.not != "" && strings.Contains(e, c.not)) {
+			t.Errorf("case %d: exit %d, stderr %q", i+1, code, e)
+		}
+	}
+}

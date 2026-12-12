@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
 )
 
 func TestAppendIsAtomicUnderConcurrentWriters(t *testing.T) {
@@ -102,5 +104,56 @@ func TestReadRefusals(t *testing.T) {
 				t.Fatalf("VersionError = %v, want %v", !tc.version, tc.version)
 			}
 		})
+	}
+}
+
+func TestUnknownVersionRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "rpir", "changes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, e, code := testtool.Run(t, dir, "change", "create", "a"); code != 0 {
+		t.Fatal(e)
+	}
+	local := filepath.Join(dir, "rpir", "changes", "a", ".local")
+	f, err := os.OpenFile(Path(local), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"v":2,"at":"2026-12-01T00:00:00Z","event":"future"}` + "\n")
+	f.Close()
+
+	if _, e, code := testtool.Run(t, dir, "change", "create", "b"); code != 0 {
+		t.Fatal(e)
+	}
+	stateB := filepath.Join(dir, "rpir", "changes", "b", ".local", "state.json")
+	if err := os.WriteFile(stateB, []byte(`{"schema":2}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(Path(filepath.Join(dir, "rpir", "changes", "b", ".local"))); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		name  string
+		files []string
+	}{
+		{"a", []string{Path(local)}},
+		{"b", []string{stateB}},
+	} {
+		var before [][]byte
+		for _, p := range c.files {
+			b, _ := os.ReadFile(p)
+			before = append(before, b)
+		}
+		_, e, code := testtool.Run(t, dir, "show", c.name)
+		if code != 1 || !strings.Contains(e, "2") || !strings.Contains(e, "newer rpir") {
+			t.Fatalf("%s: exit %d, stderr %q", c.name, code, e)
+		}
+		for i, p := range c.files {
+			if b, _ := os.ReadFile(p); !bytes.Equal(b, before[i]) {
+				t.Fatalf("%s changed", p)
+			}
+		}
 	}
 }

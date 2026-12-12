@@ -3,12 +3,14 @@ package state
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/events"
+	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
 )
 
 func ev(sec int, name string, f map[string]any) events.Event {
@@ -97,5 +99,33 @@ func TestTransitions(t *testing.T) {
 	}
 	if CanMove("agreed", "draft") || CanMove("bogus", "agreed") {
 		t.Error("illegal move allowed")
+	}
+}
+
+func TestRebuildEqualsIncremental(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "rpir", "changes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range [][]string{
+		{"change", "create", "x"}, {"change", "status", "x", "agreed"},
+		{"change", "status", "x", "planned"}, {"change", "step", "x", "milestones"},
+	} {
+		if _, e, code := testtool.Run(t, dir, a...); code != 0 {
+			t.Fatalf("%v: %s", a, e)
+		}
+	}
+	path := filepath.Join(dir, "rpir", "changes", "x", ".local", "state.json")
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(path)
+	if _, e, code := testtool.Run(t, dir, "state", "rebuild", "x"); code != 0 {
+		t.Fatal(e)
+	}
+	got, _ := os.ReadFile(path)
+	if string(got) != string(want) {
+		t.Fatalf("rebuilt:\n%s\nincremental:\n%s", got, want)
 	}
 }

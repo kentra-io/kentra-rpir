@@ -1,0 +1,189 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
+)
+
+func TestStatusLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "rpir", "config.yaml"), "track: true\n")
+	mustRun(t, dir, "change", "create", "2026-12-01-alpha")
+	for _, s := range []string{"agreed", "planned", "implementing", "in-review", "done"} {
+		mustRun(t, dir, "change", "status", "2026-12-01-alpha", s)
+		spec := read(t, filepath.Join(dir, "rpir/changes/2026-12-01-alpha/spec.md"))
+		if !strings.Contains(spec, "status: "+s) || !strings.Contains(spec, "# draft | agreed") {
+			t.Fatalf("after %s the spec is:\n%s", s, spec)
+		}
+	}
+	_, errOut, code := testtool.Run(t, dir, "change", "status", "2026-12-01-alpha", "agreed")
+	if code != 1 || !strings.Contains(errOut, "done") {
+		t.Fatalf("done to agreed: exit %d, stderr %q", code, errOut)
+	}
+
+	mustRun(t, dir, "change", "create", "beta")
+	mustRun(t, dir, "change", "status", "beta", "agreed")
+	mustRun(t, dir, "change", "status", "beta", "planned")
+	_, errOut, code = testtool.Run(t, dir, "change", "status", "beta", "done")
+	if code != 1 || !strings.Contains(errOut, "implementing") || !strings.Contains(errOut, "cancelled") {
+		t.Fatalf("planned to done: exit %d, stderr %q", code, errOut)
+	}
+	if _, _, code := testtool.Run(t, dir, "change", "status", "beta", "bogus"); code != 2 {
+		t.Fatalf("unknown status: exit %d", code)
+	}
+	if _, _, code := testtool.Run(t, dir, "change", "step", "beta", "bogus"); code != 2 {
+		t.Fatalf("unknown step: exit %d", code)
+	}
+	out := mustRun(t, dir, "change", "status", "beta", "planned", "--message", "m")
+	if !strings.Contains(out, "already") {
+		t.Fatalf("same status printed %q", out)
+	}
+}
+
+func TestStatusCommitsOnlyAtBoundaries(t *testing.T) {
+	gitSetup(t)
+	const name, slug = "2026-12-01-alpha", "alpha"
+	specRel := "rpir/changes/" + name + "/spec.md"
+	work, bare := newRepo(t, true)
+	writeSpec(t, work, name, "agreed")
+	commitAll(t, work, "agreed")
+	write(t, filepath.Join(work, "other.txt"), "two\n")
+
+	before := testtool.Git(t, work, "rev-list", "--count", "HEAD")
+	mustRun(t, work, "change", "status", name, "planned")
+	if got := testtool.Git(t, work, "rev-list", "--count", "HEAD"); got != before {
+		t.Fatalf("planned committed: %s -> %s", before, got)
+	}
+	if !strings.Contains(read(t, filepath.Join(work, specRel)), "status: planned") {
+		t.Fatal("main spec is not planned")
+	}
+	testtool.Git(t, work, "add", specRel)
+	testtool.Git(t, work, "commit", "-q", "-m", "plan", "--", specRel)
+	testtool.Git(t, work, "branch", "rpir/"+slug)
+
+	for _, s := range []string{"implementing", "in-review"} {
+		n := testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug)
+		mustRun(t, work, "change", "status", name, s)
+		if got := testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug); got == n {
+			t.Fatalf("%s added no commit", s)
+		}
+		for _, f := range strings.Fields(testtool.Git(t, work, "show", "--name-only", "--format=", "rpir/"+slug)) {
+			if !strings.HasPrefix(f, "rpir/changes/"+name+"/") {
+				t.Fatalf("%s commit touches %s", s, f)
+			}
+		}
+		if testtool.Git(t, bare, "rev-parse", "rpir/"+slug) != testtool.Git(t, work, "rev-parse", "rpir/"+slug) {
+			t.Fatalf("origin lags after %s", s)
+		}
+	}
+	if !strings.Contains(read(t, filepath.Join(work, specRel)), "status: planned") {
+		t.Fatal("main spec changed")
+	}
+	if !strings.Contains(testtool.Git(t, work, "status", "--porcelain"), "M other.txt") {
+		t.Fatal("other.txt no longer modified")
+	}
+
+	work, _ = newRepo(t, true, "rpir/")
+	writeSpec(t, work, name, "agreed")
+	commits := testtool.Git(t, work, "rev-list", "--count", "HEAD")
+	branches := testtool.Git(t, work, "branch", "--list")
+	for _, s := range []string{"planned", "implementing", "in-review"} {
+		mustRun(t, work, "change", "status", name, s)
+		if !strings.Contains(read(t, filepath.Join(work, specRel)), "status: "+s) {
+			t.Fatalf("untracked spec not %s", s)
+		}
+	}
+	if testtool.Git(t, work, "rev-list", "--count", "HEAD") != commits || testtool.Git(t, work, "branch", "--list") != branches {
+		t.Fatal("untracked mode touched git")
+	}
+}
+
+func TestStatusAddsIntegrationWorktree(t *testing.T) {
+	gitSetup(t)
+	const one, two = "2026-12-01-one", "2026-12-01-two"
+	seed, bare := newRepo(t, true)
+	writeSpec(t, seed, one, "planned")
+	writeSpec(t, seed, two, "planned")
+	commitAll(t, seed, "plans")
+	testtool.Git(t, seed, "push", "-q", "origin", "main")
+	testtool.Git(t, seed, "checkout", "-q", "-b", "rpir/one")
+	writeSpec(t, seed, one, "implementing")
+	commitAll(t, seed, "implementing")
+	testtool.Git(t, seed, "push", "-q", "origin", "rpir/one")
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	testtool.Git(t, filepath.Dir(clone), "clone", "-q", bare, clone)
+	mustRun(t, clone, "change", "status", one, "in-review")
+	wt := filepath.Join(clone, ".worktrees", "one")
+	if got := testtool.Git(t, wt, "branch", "--show-current"); got != "rpir/one" {
+		t.Fatalf("worktree branch %q", got)
+	}
+	if !strings.Contains(read(t, filepath.Join(wt, "rpir/changes", one, "spec.md")), "status: in-review") {
+		t.Fatal("worktree spec not in-review")
+	}
+	if testtool.Git(t, bare, "rev-parse", "rpir/one") != testtool.Git(t, wt, "rev-parse", "HEAD") {
+		t.Fatal("origin lags")
+	}
+
+	_, errOut, code := testtool.Run(t, clone, "change", "status", two, "implementing")
+	if code != 1 || !strings.Contains(errOut, "rpir/two") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestCancelCommitsOnlyTheSpec(t *testing.T) {
+	gitSetup(t)
+	const one, two = "2026-12-01-one", "2026-12-01-two"
+	work, _ := newRepo(t, false)
+	writeSpec(t, work, one, "planned")
+	writeSpec(t, work, two, "planned")
+	commitAll(t, work, "plans")
+	testtool.Git(t, work, "worktree", "add", "-q", "-b", "rpir/two", ".worktrees/two")
+	mustRun(t, work, "change", "status", two, "implementing")
+	write(t, filepath.Join(work, "other.txt"), "two\n")
+
+	before := testtool.Git(t, work, "rev-list", "--count", "main")
+	mustRun(t, work, "change", "cancel", one)
+	if got := testtool.Git(t, work, "rev-list", "--count", "main"); got == before {
+		t.Fatal("no commit on main")
+	}
+	spec1 := "rpir/changes/" + one + "/spec.md"
+	if got := testtool.Git(t, work, "show", "--name-only", "--format=", "main"); got != spec1 {
+		t.Fatalf("cancel commit touches %q", got)
+	}
+	if !strings.Contains(read(t, filepath.Join(work, spec1)), "status: cancelled") ||
+		!strings.Contains(testtool.Git(t, work, "status", "--porcelain"), "M other.txt") {
+		t.Fatal("main spec or other.txt wrong")
+	}
+
+	mustRun(t, work, "change", "cancel", two)
+	if got := testtool.Git(t, work, "log", "-1", "--format=%s", "rpir/two"); got != "cancel: "+two {
+		t.Fatalf("branch commit %q", got)
+	}
+	if !strings.Contains(read(t, filepath.Join(work, "rpir/changes", two, "spec.md")), "status: planned") {
+		t.Fatal("main spec of the second change changed")
+	}
+}
+
+func TestWorksFromAWorktree(t *testing.T) {
+	gitSetup(t)
+	const name = "2026-12-01-alpha"
+	work, _ := newRepo(t, false)
+	writeSpec(t, work, name, "draft")
+	commitAll(t, work, "spec")
+	mustRun(t, work, "change", "create", name)
+	mustRun(t, work, "change", "status", name, "agreed")
+	wt := filepath.Join(work, ".worktrees", "side")
+	testtool.Git(t, work, "worktree", "add", "-q", "-b", "side", wt)
+
+	out := mustRun(t, wt, "show", name, "--json")
+	if !strings.Contains(out, `"status": "agreed"`) {
+		t.Fatalf("show from worktree: %s", out)
+	}
+	if m, _ := filepath.Glob(filepath.Join(wt, "rpir/changes", name, ".local")); len(m) != 0 {
+		t.Fatal(".local created in the worktree")
+	}
+}

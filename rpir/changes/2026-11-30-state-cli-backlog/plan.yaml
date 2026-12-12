@@ -851,6 +851,10 @@ milestones:
           given: the demo change in review with one correction recorded as R1, pushed to a local bare repository
           when: the user runs /kentra-rpir:complete, merges the integration branch into main with `git merge --no-ff` (a squash merge is detected only through its pull request), and runs /kentra-rpir:complete again
           then: the first run commits done and the R1 row on the integration branch in a `complete:` commit, pushes it, removes every milestone worktree and branch, and starts the retro, whose report is then committed on the integration branch; after the merge main's spec says done; the second run makes no commit and removes the integration worktree, the merged integration branch and `rpir/<slug>` on the bare repository; no claim is left in `rpir claim list`
+        - name: tests/check-workflows.mjs::spec-retro reads the findings
+          given: the spec-retro fixture with an implReport path
+          when: check-workflows.mjs dry-runs the workflow
+          then: the synthesis prompt names the Self-review and Review findings in impl-report.md as its main input, and the readers' prompts name them too
       paths:
         - skills/self-review/**
         - skills/complete/**
@@ -861,6 +865,9 @@ milestones:
         - tests/check-templates.sh
         - docs/process.md
         - README.md
+        - workflows/spec-retro.js
+        - tests/workflow-fixtures.mjs
+        - agents/retro.md
 
   - number: 6
     slug: pane-and-hooks

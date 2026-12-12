@@ -60,7 +60,7 @@ func (c *ctx) createTask(rel string) {
 	if !tracker.Enabled(c.root) {
 		return
 	}
-	path := filepath.Join(c.root, rel, "spec.md")
+	path := tracker.SpecOf(c.root, rel)
 	if fm, err := spec.ReadFrontMatter(path); err != nil || str(fm, "issue") != "" {
 		return
 	}

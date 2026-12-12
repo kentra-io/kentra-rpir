@@ -110,7 +110,7 @@ func SyncAll(root string) error {
 		Warn(notice(fmt.Sprintf("cannot read claims on %s: %v; skipping changes with an integration branch", remote, claimsErr)))
 	}
 	for _, it := range changes {
-		sp := specOf(root, it.rel)
+		sp := SpecOf(root, it.rel)
 		status := field(sp, "status")
 		if status == "done" || status == "cancelled" {
 			continue

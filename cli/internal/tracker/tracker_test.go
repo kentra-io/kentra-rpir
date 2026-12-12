@@ -914,3 +914,33 @@ func TestIntegrationWorktreeOutsideWorktreesDir(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateKeepsIssueFromWorktree(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	cmd := exec.Command("backlog", "task", "create", "Linked", "-s", "Backlog")
+	cmd.Dir = work
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	id := only(t, work).ID
+	write(t, filepath.Join(work, alphaSpec), specText("alpha", "draft", ""))
+	commitAll(t, work, "alpha")
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	wt := filepath.Join(t.TempDir(), "wt")
+	testtool.Git(t, work, "worktree", "add", "-q", wt, "rpir/alpha")
+	write(t, filepath.Join(wt, alphaSpec), specText("alpha", "draft", "issue: .#"+id+"\n"))
+
+	rpir(t, work, "change", "create", alpha)
+
+	if got := only(t, work); got.ID != id {
+		t.Fatalf("tasks: %+v", got)
+	}
+	if v := issueLine(t, filepath.Join(wt, alphaSpec)); v != ".#"+id {
+		t.Fatalf("worktree issue %q", v)
+	}
+	if v := issueLine(t, filepath.Join(work, alphaSpec)); v != "" {
+		t.Fatalf("main issue %q", v)
+	}
+}

@@ -253,8 +253,8 @@ func Create(root, change string) (string, error) {
 	return repo + "#" + m[1], nil
 }
 
-// specOf returns the change's spec in its integration worktree when there is one, else on the main checkout.
-func specOf(root, change string) string {
+// SpecOf returns the change's spec in its integration worktree when there is one, else on the main checkout.
+func SpecOf(root, change string) string {
 	if wt, _ := IntegrationWorktree(root, change); wt != "" {
 		p := filepath.Join(wt, change, "spec.md")
 		if _, err := os.Stat(p); err == nil {
@@ -266,7 +266,7 @@ func specOf(root, change string) string {
 
 // issueOf reads the change's issue from its spec, the integration worktree's first, falling back to the state.
 func issueOf(root string, s state.State) string {
-	if v := field(specOf(root, s.Change), "issue"); v != "" {
+	if v := field(SpecOf(root, s.Change), "issue"); v != "" {
 		return v
 	}
 	return s.Issue
@@ -411,12 +411,12 @@ func Link(root, change, ref string) error {
 	if _, err := TaskFile(board, id); err != nil {
 		return err
 	}
-	return spec.SetField(specOf(root, change), "issue", ref)
+	return spec.SetField(SpecOf(root, change), "issue", ref)
 }
 
 // TaskOf returns the board and the task file of the change's issue; file is "" when it has none.
 func TaskOf(root, change string) (boardRoot, file string, err error) {
-	repo, id, ok := strings.Cut(field(specOf(root, change), "issue"), "#")
+	repo, id, ok := strings.Cut(field(SpecOf(root, change), "issue"), "#")
 	if !ok || id == "" {
 		return "", "", nil
 	}

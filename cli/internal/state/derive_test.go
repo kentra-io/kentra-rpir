@@ -1,0 +1,101 @@
+package state
+
+import (
+	"errors"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kentra-io/kentra-rpir/cli/internal/events"
+)
+
+func ev(sec int, name string, f map[string]any) events.Event {
+	return events.Event{At: time.Date(2026, 1, 1, 0, 0, sec, 0, time.UTC), Name: name, Fields: f}
+}
+
+func TestDerive(t *testing.T) {
+	created := ev(1, "change-created", map[string]any{"change": "rpir/changes/2026-01-01-x", "title": "X", "tier": "standard", "status": "draft"})
+	tests := []struct {
+		name   string
+		evs    []events.Event
+		check  func(State) bool
+		errSub string
+	}{
+		{"empty", nil, nil, "does not start"},
+		{"wrong first", []events.Event{ev(1, "status-changed", nil)}, nil, "does not start"},
+		{"created", []events.Event{created}, func(s State) bool {
+			return s.Change == "rpir/changes/2026-01-01-x" && s.Title == "X" && s.Tier == "standard" && s.Status == "draft" && s.UpdatedAt == "2026-01-01T00:00:01Z"
+		}, ""},
+		{"imported", []events.Event{ev(1, "change-imported", map[string]any{"title": "Y", "status": "done", "source": "s"})}, func(s State) bool {
+			return s.Title == "Y" && s.Status == "done"
+		}, ""},
+		{"changes and unknown", []events.Event{created, ev(2, "status-changed", map[string]any{"status": "agreed"}), ev(3, "step-changed", map[string]any{"step": "plan"}), ev(4, "issue-set", map[string]any{"issue": "#1"}), ev(5, "future-event", nil)}, func(s State) bool {
+			return s.Status == "agreed" && s.Step == "plan" && s.Issue == "#1" && s.UpdatedAt == "2026-01-01T00:00:05Z"
+		}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Derive(tc.evs)
+			if tc.errSub != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err != nil || !tc.check(s) {
+				t.Fatalf("%+v, %v", s, err)
+			}
+		})
+	}
+}
+
+func TestWriteReadRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	if _, ok, err := Read(dir); ok || err != nil {
+		t.Fatalf("missing: %v %v", ok, err)
+	}
+	s, _ := Derive([]events.Event{ev(1, "change-created", map[string]any{"title": "X"})})
+	if err := Write(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := Read(dir)
+	if err != nil || !ok || !reflect.DeepEqual(got, s) {
+		t.Fatalf("%+v %v %v", got, ok, err)
+	}
+	raw, _ := os.ReadFile(Path(dir))
+	for _, key := range []string{`"repos": {}`, `"milestones": {}`, `"agents": {}`, `"dropped": []`, `"claim": null`} {
+		if !strings.Contains(string(raw), key) {
+			t.Errorf("missing %s in %s", key, raw)
+		}
+	}
+}
+
+func TestSchemaRefused(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(Path(dir), []byte(`{"schema":2}`), 0o644)
+	_, _, err := Read(dir)
+	var se *SchemaError
+	if !errors.As(err, &se) || err.Error() != "state.json schema 2 is newer than this rpir knows (1); a newer rpir is needed" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTransitions(t *testing.T) {
+	ok := map[[2]string]bool{
+		{"draft", "agreed"}: true, {"agreed", "planned"}: true, {"planned", "implementing"}: true,
+		{"implementing", "in-review"}: true, {"in-review", "done"}: true,
+	}
+	for _, from := range ChangeStatuses {
+		for _, to := range ChangeStatuses {
+			want := ok[[2]string{from, to}] || (to == "cancelled" && from != "done" && from != "cancelled")
+			if got := CanMove(from, to); got != want {
+				t.Errorf("CanMove(%s,%s) = %v, want %v", from, to, got, want)
+			}
+		}
+	}
+	if CanMove("agreed", "draft") || CanMove("bogus", "agreed") {
+		t.Error("illegal move allowed")
+	}
+}

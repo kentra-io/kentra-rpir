@@ -1,8 +1,9 @@
 # kentra-rpir
 
 This repository is a Claude Code plugin: skills, agents, workflows, scripts and
-templates. There is no build. `docs/process.md` is the process it implements;
-read it before changing a skill.
+templates. The `rpir` CLI is a Go module in `cli/`; its tests run with
+`go test ./...` there, and `sh tests/run.sh` runs them. `docs/process.md` is
+the process it implements; read it before changing a skill.
 
 **This is a public repository.** Everything committed is published: code, docs,
 change folders, test fixtures and commit messages. Mask work from private

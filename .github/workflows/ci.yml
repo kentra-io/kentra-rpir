@@ -15,11 +15,18 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]   # GNU and BSD sed both run the scripts
     runs-on: ${{ matrix.os }}
+    env:
+      RPIR_REQUIRE_TOOLS: "1"
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.24'
+          cache-dependency-path: cli/go.sum
+      - run: go install github.com/kentra-io/milestoned-plan-dag/cmd/milestoned-plan-dag@v0.5.0
       - run: sh tests/run.sh
       - if: matrix.os == 'ubuntu-latest'
         run: shellcheck -s sh scripts/*.sh tests/*.sh

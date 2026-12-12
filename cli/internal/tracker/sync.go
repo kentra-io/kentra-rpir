@@ -212,7 +212,7 @@ func commitCreated(repo string, files []string) error {
 		return err
 	}
 	if project.HasRemote(repo) {
-		if err := pushMain(repo); err != nil {
+		if err := Push(repo); err != nil {
 			Warn(notice(fmt.Sprintf("committed the new tasks in %s but the push failed; they stay local: %v", repo, err)))
 		}
 	}

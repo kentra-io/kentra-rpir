@@ -281,7 +281,15 @@ func (c *ctx) cancel(rel, message string) error {
 			return err
 		}
 		if _, err := c.git(c.root, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
+			if joint {
+				return fail("%s is cancelled in its log, but the commit failed: %v; fix the cause, then run git commit -m '%s' -- %s and push", rel, err, message, strings.Join(files, " "))
+			}
 			return err
+		}
+		if joint && project.HasRemote(c.root) {
+			if err := tracker.Push(c.root); err != nil {
+				tracker.Warn(fmt.Errorf("committed the cancel of %s but the push failed; it stays local: %v", rel, err))
+			}
 		}
 		if !joint {
 			if err := record(); err != nil {

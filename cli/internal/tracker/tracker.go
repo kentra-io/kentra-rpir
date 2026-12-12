@@ -477,15 +477,15 @@ func Commit(root, change, message string) error {
 	if !project.HasRemote(board) {
 		return nil
 	}
-	if err := pushMain(board); err != nil {
+	if err := Push(board); err != nil {
 		rel, _ := filepath.Rel(board, file)
 		Warn(notice(fmt.Sprintf("committed %s in %s but the push failed; it stays local: %v", rel, board, err)))
 	}
 	return nil
 }
 
-// pushMain pulls and pushes the board's current branch to origin, retrying once.
-func pushMain(board string) error {
+// Push pulls and pushes the repository current branch to origin, retrying once.
+func Push(board string) error {
 	branch, err := gitIn(board, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return err

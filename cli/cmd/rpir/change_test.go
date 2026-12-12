@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -407,5 +408,49 @@ func TestCancelCommitsSpecAndBacklogTask(t *testing.T) {
 	}
 	if got := testtool.Git(t, work, "show", "--name-only", "--format=", "main"); got != file2 {
 		t.Fatalf("main commit holds %q, want %q", got, file2)
+	}
+}
+
+func TestCancelPushesJointCommit(t *testing.T) {
+	const name = "2026-12-01-one"
+	work, bare := backlogRepo(t, name)
+	spec, file := "rpir/changes/"+name+"/spec.md", taskFileOf(t, work, name)
+	mustRun(t, work, "change", "cancel", name)
+	if got, want := testtool.Git(t, bare, "rev-parse", "main"), testtool.Git(t, work, "rev-parse", "main"); got != want {
+		t.Fatalf("origin main is %s, want %s", got, want)
+	}
+	got := strings.Split(testtool.Git(t, bare, "show", "--name-only", "--format=", "main"), "\n")
+	if want := []string{file, spec}; !slices.Equal(got, want) {
+		t.Fatalf("pushed commit holds %v, want %v", got, want)
+	}
+}
+
+func TestCancelFailedCommitExits1(t *testing.T) {
+	const name = "2026-12-01-one"
+	work, _ := backlogRepo(t, name)
+	spec, file := "rpir/changes/"+name+"/spec.md", taskFileOf(t, work, name)
+	hook := filepath.Join(work, ".git/hooks/pre-commit")
+	write(t, hook, "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	n := commitCount(t, work, "main")
+	_, errOut, code := testtool.Run(t, work, "change", "cancel", name)
+	if code != 1 || !strings.HasPrefix(errOut, "rpir:") || !strings.Contains(errOut, "commit failed") || !strings.Contains(errOut, spec) {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if got := mustRun(t, work, "show", "rpir/changes/"+name, "--json"); !strings.Contains(got, "cancelled") {
+		t.Fatalf("status does not say cancelled: %s", got)
+	}
+	if got := commitCount(t, work, "main"); got != n {
+		t.Fatalf("want %d commits, got %d", n, got)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	testtool.Git(t, work, "commit", "-q", "-m", "retry", "--", spec, file)
+	got := strings.Split(testtool.Git(t, work, "show", "--name-only", "--format=", "main"), "\n")
+	if want := []string{file, spec}; !slices.Equal(got, want) {
+		t.Fatalf("retry commit holds %v, want %v", got, want)
 	}
 }

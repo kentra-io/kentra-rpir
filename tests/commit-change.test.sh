@@ -153,6 +153,8 @@ if command -v go >/dev/null 2>&1; then
   check "Backlog.md task committed in its repository: exits 0" test "$rc8" -eq 0
   check "Backlog.md task committed in its repository: the change's repository has the change-folder commit" \
     test "$(commits "$sibfix/repo")" -eq $((before_repo + 1))
+  check "Backlog.md task committed in its repository: the change's repository commit holds the change folder" \
+    test "$(git -C "$sibfix/repo" show --name-only --pretty=format: HEAD | sed '/^$/d')" = "rpir/changes/2026-10-11-demo/spec.md"
   check "Backlog.md task committed in its repository: the sibling has one new commit" \
     test "$(commits "$sibfix/sib")" -eq $((before_sib + 1))
   check "Backlog.md task committed in its repository: that commit holds only the task file" \

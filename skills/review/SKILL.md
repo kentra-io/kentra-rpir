@@ -25,19 +25,24 @@ If this session is not running on `roles.review-orchestrator.model` (from the
 config, default opus), tell the user before starting and let them choose to
 continue or switch models.
 
-1. **Stage start.** Run
-   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/stage-start.sh" "<project root>"`. On exit 3,
-   stop and relay its line. On `user-config: missing`, follow the
-   instructions it prints (the user's questions, in one message) before going
-   on. Remember its `mode:` line: on `mode: untracked`, skip every commit of
-   the change folder and say so in one line.
-2. Find the change: the folder the user names, else
+1. Find the change: the folder the user names, else
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/sessions.sh" current --project <project root> --session "${CLAUDE_SESSION_ID}"`
    (the session's own change, else the newest by sessions file). Confirm
    your choice with the user. Its spec should say
    `status: in-review`. A spec whose `tier` is `full` or `light` belongs to
    a change started under kentra-rpir 0.5.x, which finishes on 0.5.x: stop
    and tell the user so.
+2. **Stage start.** Run
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/stage-start.sh" "<project root>" --change <change> --stage review`.
+   - On exit 3, stop and relay its lines. When a line names `claimLabel`, ask
+     the user for this machine's label (such as `factory-1` or `workstation`,
+     never a hostname or username), write it as `claimLabel:` in the user
+     config, and run stage-start again.
+   - On `user-config: missing`, follow the instructions it prints (the user's
+     questions, in one message) before going on.
+   - Remember its `mode:` line: on `mode: untracked`, skip every commit of
+     the change folder and say so in one line.
+   - Remember whether it printed `claim: taken`.
 3. Record `<main root>` = `git rev-parse --show-toplevel`, run now, before
    moving into the worktree: the worktree has no `<change>/.local/`
    (gitignored). When the project root is not a git work tree (a workspace
@@ -185,14 +190,17 @@ Then point the user at `/kentra-rpir:improve` for deciding changes, and at
 
 When the code review is done:
 
-1. Set the spec's `status: done`.
-2. Commit the change folder (including `audit/`) and `rpir/improvements/` (the project registry is
-   written in the checkout holding the change, `--project <projectRoot>`; in
-   untracked mode, or when the project root is not a git work tree, skip the
-   commit). Push when on the integration branch
-   and `implement.push` is true. For each repository in the Repositories
-   table, push its integration branch when fixes added commits and
-   `implement.push` is true; its pull request, if any, takes the new commits.
+1. Commit `rpir/improvements/` with git (the project registry is written in
+   the checkout holding the change, `--project <projectRoot>`; in untracked
+   mode, or when the project root is not a git work tree, skip the commit).
+2. Run `rpir change status <change> done`. It commits the change folder
+   (including `audit/`) on the integration branch and pushes when there is a
+   remote.
+3. For each repository in the Repositories table, push its integration branch
+   when fixes added commits and `implement.push` is true; its pull request,
+   if any, takes the new commits.
+4. When stage-start printed `claim: taken`, run `rpir claim release <change>`.
+   A stage the user stops releases its claim the same way.
 
 Merging the pull requests is the user's call. Once each is merged, remove that
 repository's integration worktree:

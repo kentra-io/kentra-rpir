@@ -79,11 +79,13 @@ worktree's absolute path instead.
      rejects `schemaVersion: 0.5.0`, stop and tell the user:
      `kentra-rpir needs milestoned-plan-dag 0.5.0 or later: brew upgrade kentra-io/tap/milestoned-plan-dag`.
      A plan older than schema 0.5.0:
-     - `0.4.0` has the same shape: set `schemaVersion: 0.5.0` (and the
-       `$schema=` line's version, when present) in the plan and in
-       `<change>/.local/reviewed/plan.yaml`, validate, tell the user in one
-       line, and go on; make the same edit in the integration worktree's plan
-       once step 6 creates it, so the status commit carries it;
+     - `0.4.0` has the same shape. Main stays untouched from here on, so the
+       edit lands in the integration worktree's plan once step 6 creates it,
+       and the status commit carries it: set `schemaVersion: 0.5.0` (and the
+       `$schema=` line's version, when present) there and in main's
+       `<change>/.local/reviewed/plan.yaml` (gitignored local state), validate
+       the integration worktree's plan, tell the user in one line, and go on
+       from that copy;
      - older: stop and tell the user to revise the plan with
        `/kentra-rpir:plan`, quoting what `validate` says to change.
    - **`small`:** there is no `plan.yaml`. Build one milestone from the spec,
@@ -390,18 +392,16 @@ When every milestone is merged, or blocked and settled with the user:
    `rpir change status <change> in-review`, which commits the change folder
    with the report and pushes when there is a remote. Implement never reports
    the change complete.
-4. When stage-start printed `claim: taken`, run `rpir claim release <change>`.
-   A stage the user stops releases its claim the same way.
-5. For each other repository, when `implement.push` is true, push:
+4. For each other repository, when `implement.push` is true, push:
    `git -C <I> push -u origin <branchPrefix><slug>` from its integration
    worktree `<I>`. Otherwise tell the user the branches are ready to push, and
    push only when they ask.
-6. For each repository whose branch is pushed, when `implement.openPullRequest`
+5. For each repository whose branch is pushed, when `implement.openPullRequest`
    is true, its remote is GitHub, and `gh auth status` succeeds: open a pull
    request whose body links the spec, the plan and `impl-report.md`. With
    several repositories, the body also links the other pull requests and
    states the report's merge order.
-7. **Audit.** The audit config is `audit` in `rpir/config.yaml`, else in the
+6. **Audit.** The audit config is `audit` in `rpir/config.yaml`, else in the
    user config `${XDG_CONFIG_HOME:-~/.config}/kentra-rpir/config.yaml`; the
    project key wins. An empty or missing `audit.skill` means no audit: skip
    this step. Otherwise launch one audit per `repos` entry whose `base`
@@ -423,6 +423,9 @@ When every milestone is merged, or blocked and settled with the user:
      `model: opus`, `description: audit <repo>`, prompt = the filled template.
    - Leave the audit files uncommitted: review commits them with the change
      folder.
+7. **Release the claim, the last step.** When stage-start printed
+   `claim: taken`, run `rpir claim release <change>`. A stage the user stops
+   releases its claim the same way.
 
 The stage is done when the integration branch has `impl-report.md`, pushed
 when `implement.push` is true, and `rpir show` reports `in-review`. Leave

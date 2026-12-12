@@ -122,7 +122,9 @@ rpir/
         sessions                     # "<session id> <stage>" per line
         reviewed/                    # last reviewed copies of spec and plan, and the review's planning log
         research-queue.tsv           # the research queue of jobs started for the change
-        implement-state.json         # present only while implement is unfinished
+        events.jsonl                 # the append-only event log, written by rpir
+        state.json                   # derived from the log by rpir; read by the pane
+        activity.json                # each agent's last tool and time, written by rpir
         audit.<repo>.running         # present while that repository's audit runs
         spikes/<slug>/               # a spike's experiment files
 .worktrees/                          # implement worktrees (gitignored)
@@ -139,12 +141,34 @@ rpir/
   non-empty `.local/` is not gitignored or the change folder holds a nested git
   repository.
 - Per-change `.local/` is what lets several implementations run in one project:
-  each has its own `implement-state.json`. At start, implement lists every other
-  unfinished one (each `rpir/changes/*/.local/implement-state.json`, with its
-  phase and last update time) and deletes its own file when the stage finishes.
-  A stage finds "the newest change" from the newest `.local/sessions` file.
+  each has its own log (see [The state log](#the-state-log)). At start,
+  implement lists every other unfinished one with `rpir list`. A stage finds
+  "the newest change" from the newest `.local/sessions` file.
+
+### Commit points
+
+A change is committed only at stage boundaries. Live progress is never
+committed, and neither are milestone statuses or the statuses `draft` and
+`agreed` on their own.
+
+| Boundary | Where | What |
+|---|---|---|
+| Plan approved | main, through `scripts/commit-change.sh` | spec, plan, research; the Backlog.md task is created |
+| Implement starts | integration branch | spec `status: implementing` |
+| In review (end of implement and self-review) | integration branch | status, `impl-report.md`, self-review findings |
+| Plan amended | integration branch | spec and plan |
+| `complete` | integration branch | `status: done`, review findings |
+| Retro finished | integration branch, or main once merged | retro report |
+| `cancel` | the integration branch if it exists, else main | `status: cancelled` |
+
+Main's spec stays `planned` until the user merges the integration branch
+squashed. In untracked mode nothing is committed.
+
+`rpir` is the only writer of the log, `state.json` and the spec's `status:`
+line, and it commits only at these boundaries.
 - The spec's `status` moves `draft` → `agreed` → `planned` → `implementing` →
-  `in-review` → `done`.
+  `in-review` → `done`; `cancelled` ends a change that stops. `rpir change status`
+  makes each move.
 
 ### Every stage starts the same way
 
@@ -155,7 +179,22 @@ Each stage runs `scripts/stage-start.sh <project root>` first. It prints:
 - `user-config: <path>`, or `user-config: missing` with the questions to ask (see
   [The user config](#the-user-config)).
 
-It exits 3, writing nothing, when the project is on the old layout.
+It exits 3, writing nothing, when the project is on the old layout or `rpir` is
+missing or older than 0.8.0 (`brew install kentra-io/tap/rpir`).
+
+#### Claims
+
+A stage that works on an existing change starts with `--change <change> --stage
+<stage>`, which takes the change's claim with `rpir claim take`, so one machine
+at a time runs a stage on a change. The line `claim: taken` means this stage
+holds it, and only then does the stage run `rpir claim release <change>` at its
+end (or when the user stops it); `claim: held` (an amend under a claim this
+machine holds) releases nothing, and `claim: skipping claims: no remote origin`
+means a project with no remote has none. A project with `factory: true` in
+`rpir/config.yaml` needs `track: true`, `tracker: backlog` and an `origin`
+remote, and refuses to start a stage without the claim: stage-start exits 3 with
+`rpir`'s message. The machine's label is `claimLabel` in
+[the user config](#the-user-config).
 
 ### Untracked mode
 
@@ -188,7 +227,9 @@ destination holds different content, and changes nothing on a second run.
   its report path names.
 - A finished run's implement state (spec `in-review` or `done`, or
   `impl-report.md` with every milestone merged) is kept as
-  `.local/implement-state.finished.json`, which no stage reads.
+  `.local/implement-state.finished.json`, which no stage reads. A 0.7.x
+  `implement-state.json` with an unmerged milestone makes `rpir` stop with a message to finish it on
+  0.7.x.
 - It ends by listing index rows whose report is missing and unfinished changes
   whose plan is older than schema 0.5.0. Implement and plan upgrade a 0.4.0
   plan by its version line; an older one needs a plan revision.
@@ -244,6 +285,7 @@ audit:                              # see "The audit"; wins over the user config
   the model the implement or review session should run on. The skill says so before
   starting when the session runs on another model.
 - `roles.retro`, `prepass` and `reader` are the `spec-retro` workflow's agents.
+- The Backlog.md tracker is described in [docs/tracker.md](tracker.md).
 - The research folder is always `rpir/research/` and its index
   `rpir/research/index.jsonl`; they are not configurable.
 - The defaults `research.maxParallel` and `maxLookups` keep the pool within Claude
@@ -252,7 +294,7 @@ audit:                              # see "The audit"; wins over the user config
 ### The user config
 
 `${XDG_CONFIG_HOME:-~/.config}/kentra-rpir/config.yaml` holds what belongs to the
-user, not the project. The first stage run on a machine without it asks four
+user, not the project. The first stage run on a machine without it asks five
 questions in one message and writes it from `templates/user-config.yaml`:
 
 1. Record plugin findings from retros? Default yes, recorded silently. The
@@ -260,6 +302,8 @@ questions in one message and writes it from `templates/user-config.yaml`:
 2. Nudge about plugin findings at session start? Default no.
 3. The plugin source path, asked only when the answer to 2 is yes.
 4. A default audit skill? Default none.
+5. The label for this machine, used for change claims, such as `factory-1` or
+   `workstation`; never a hostname or a username.
 
 ```yaml
 plugin:
@@ -272,6 +316,7 @@ nudge:
 audit:
   skill: ""           # default audit skill; empty for none
   args: ""            # may use {{worktree}}, {{base}} and {{head}}
+claimLabel: ""        # machine label for change claims; never a hostname or username
 ```
 
 ## Tiers
@@ -367,7 +412,7 @@ reverse.
    `(hands-off)`.
 5. **Write `spec.md`:** complete the sections step 2 has not filled, and show it
    section by section.
-6. **Agree the spec.** Only the user's explicit agreement sets `status: agreed`,
+6. **Agree the spec.** Only the user's explicit agreement runs `rpir change status <change> agreed`,
    with Open questions empty and no call still marked `(hands-off)`. A small-tier change goes on to the joint review.
 7. **Write `plan.yaml`** (standard tier), as described under
    [Coarse plans](#coarse-plans). Validate it with `milestoned-plan-dag validate`,
@@ -378,12 +423,19 @@ reverse.
 9. **Edits and diff reviews** until the user is satisfied.
 10. **Approve and commit.** The user approves the plan, or at the small tier the
     reviewed spec. The session waits for this change's running research jobs (or
-    tells the user which it drops), sets `status: planned`, writes the planning
-    log, and commits the change folder with `scripts/commit-change.sh`, together
+    tells the user which it drops), runs `rpir change status <change> planned`,
+    writes the planning log, and commits the change folder with `scripts/commit-change.sh`, together
     with the research index, `rpir/config.yaml` and `.gitignore` when this
     session changed them. In untracked mode nothing is committed.
 
 A later revision goes through steps 9 and 10, committed as `plan: amend <title>`.
+
+**Amend during implement.** Once the change is `implementing`, spec and plan edits
+happen on the integration branch in its worktree, never in main. Implement keeps
+running: the plan is validated, a diff review runs in the background without
+pausing it, the change folder is committed alone as `plan: amend <title>`, and
+the commit is pushed when there is a remote. The orchestrator picks the
+amendment up at its next `rpir plan sync`. The plan skill holds the steps.
 
 ### `spec.md`
 
@@ -660,7 +712,7 @@ What stays fixed is the protocol: DAG order, a verifier independent of the lead
 for every milestone, fix rounds to the same lead, and the escalation ladder. The
 orchestrator's judgement answers what a lead cannot, resolves merge conflicts,
 adjusts the plan without changing the spec, and decides what goes to the user. It
-keeps its own context to hand-backs, verdicts and the state file; the leads and
+keeps its own context to hand-backs, verdicts and `rpir show --json`; the leads and
 verifiers read the code.
 
 **Why the Agent tool and not a workflow.** Leads dispatch implementers, and only
@@ -693,40 +745,57 @@ project root, which is among the repositories when it is a git repository.
 
 ### The orchestrator loop
 
-1. **Start.** Run `scripts/stage-start.sh`. Find the change. Stop on a `full` or
-   `light` spec. At the standard tier, validate and resolve `plan.yaml`. At the
-   small tier, build the one milestone (below) and confirm its contract with the
-   user. List the other unfinished implementations. Create or resume the state
-   file, create an integration worktree in each repository, register the session,
-   set `status: implementing`, and run each repository's check once for a green
-   baseline.
-2. **Dispatch leads.** For every milestone whose dependencies are merged, while
-   fewer than `implement.maxParallel` milestones are in progress (a lead
-   dispatched, not yet merged or settled as blocked), create its worktree and
-   dispatch a lead in the background with `lead-prompt.md`: the spec's path, the
-   plan's `description`, the plan-level and milestone `rules`, and the milestone's
-   goal, description, deliverables and contract. Ready milestones are dispatched in
-   one message so they run in parallel.
-3. **Lead hand-backs.** `DONE` goes to verification. `DONE_WITH_CONCERNS` is
-   settled first: a concern that a criterion, the check or a documented command
-   fails, or cannot run, somewhere is a correctness concern, never noted and passed
-   on. `NEEDS_CONTEXT` and `BLOCKED` get an answer, guidance, a plan adjustment or
-   the user. `WAITING` is not verified (see [WAITING](#waiting)).
+1. **Start.** Run `scripts/stage-start.sh` with `--change <change> --stage
+   implement`. Find the change. Stop on a `full` or `light` spec. At the standard
+   tier, validate and resolve `plan.yaml`. At the small tier, build the one
+   milestone (below) and confirm its contract with the user. List the other
+   unfinished implementations with `rpir list`. Create an integration worktree in
+   each repository and record it with `rpir repo add`, run
+   `rpir change status <change> implementing` (main's spec stays `planned`), and
+   run each repository's check once for a green baseline.
+2. **Sync, then dispatch leads.** Run `rpir plan sync` before every scheduling
+   pass. A milestone whose contract changed is sent the new contract with
+   SendMessage and its lead re-linked with `rpir agent add ... --role lead`; a
+   dropped milestone's lead is stopped with TaskStop, its worktree and branch are
+   removed and `rpir milestone cleaned` is run; a manual milestone gets no lead,
+   waits as `waiting-on-user`, and `rpir milestone done` records it. For every
+   milestone whose dependencies are merged, while fewer than
+   `implement.maxParallel` milestones are in progress (a lead dispatched, not yet
+   merged or settled as blocked), run `rpir milestone start`, create its worktree
+   and dispatch a lead in the background with `lead-prompt.md`: the spec's path,
+   the plan's `description`, the plan-level and milestone `rules`, and the
+   milestone's goal, description, deliverables and contract. Run `rpir agent add`
+   right after each dispatch. Ready milestones are dispatched in one message so
+   they run in parallel.
+3. **Lead hand-backs.** Record each with `rpir agent outcome`. `DONE` goes to
+   verification. `DONE_WITH_CONCERNS` is settled first: a concern that a
+   criterion, the check or a documented command fails, or cannot run, somewhere
+   is a correctness concern, never noted and passed on. `NEEDS_CONTEXT` and
+   `BLOCKED` get an answer, guidance, a plan adjustment or the user. `WAITING` is
+   not verified (see [WAITING](#waiting)).
 4. **Verify** (see [Verifier rules](#verifier-rules)). A `PASS` integrates; a
    `PASS` with pending `human:` criteria integrates too, and the user checks those
    at the finish. A `FAIL` goes back to the same lead with the findings verbatim.
-   After `implement.maxVerifyRounds` FAILs the milestone counts as blocked.
+   After `implement.maxVerifyRounds` FAILs the milestone counts as blocked, which
+   `rpir milestone block` records.
 5. **Integrate.** Merge the milestone branch into the integration branch with
    `--no-ff`, resolve any conflict keeping both sides' intent, run the check
-   there, remove the milestone worktree, and dispatch whatever is now unblocked.
+   there, record the head with `rpir repo head` and the merge with
+   `rpir milestone done`, remove the milestone worktree, and dispatch whatever is
+   now unblocked.
 6. **Finish.** Show the user every pending `human:` criterion, in the integration
    worktree, and record each answer; a rejected one is fixed by a fresh lead in a
    new milestone worktree, verified and integrated first. Then write
-   `impl-report.md`, set `status: in-review`, commit, push the integration branch
+   `impl-report.md`, run `rpir change step <change> report` and
+   `rpir change status <change> in-review`, which commits the change folder,
+   push the integration branch
    when `implement.push` is set (otherwise tell the user it is ready to push),
    open a pull request when it is pushed, `implement.openPullRequest` is set, the
    remote is GitHub and `gh` is authenticated (each per repository), launch the
-   [audit](#the-audit) when one is configured, and delete the state file.
+   [audit](#the-audit) when one is configured, and release the claim last, when
+   stage-start printed `claim: taken`.
+
+The skill holds the detail of each call.
 
 ### Milestone leads
 
@@ -787,7 +856,7 @@ A WAITING lead is mid-piece: the orchestrator never verifies it.
   that did not build it. The verifier gets the milestone, never the lead's report.
 - **Fresh for the first verification** of each milestone.
 - **Resumed only within the cache window.** For a re-verification after a fix, the
-  orchestrator takes the verifier's last hand-back time from the state file. Within
+  orchestrator takes the verifier's `stoppedAt` from `rpir show --json`. Within
   `implement.cacheWindowMinutes` it resumes the same verifier with SendMessage,
   while its prompt cache is warm; otherwise, or when it cannot be reached, it
   dispatches a fresh one.
@@ -813,22 +882,29 @@ order:
 
 It returns `PASS` or `FAIL` with findings, each tagged with the check it failed.
 
-### The state file
+### The state log
 
-`<change>/.local/implement-state.json` records what the orchestrator needs to pick
-the run up again. It is rewritten on every dispatch, hand-back, phase change and
-merge, and deleted when the stage finishes. Its `repos` map holds, per repository,
-the path, integration worktree, branch, base and current head. Per milestone it
-holds the repository, worktree, branch and base; the phase (`lead`,
-`waiting`, `verify`, `merged` or `blocked`); the lead's and verifier's agent ids
-with their last hand-back times; the lead rounds, verify rounds and verifier
-resumes; and at the small tier the contract the user confirmed.
+`<change>/.local/events.jsonl` is the source of truth for a change's state: an
+append-only log, one line per event, each with its time, name and `v: 1`.
+`rpir` derives `<change>/.local/state.json` from it after every append;
+`rpir state rebuild` derives it again, so a deleted or corrupt `state.json` loses
+nothing. `<change>/.local/activity.json` holds each linked agent's last tool and
+time, which the plugin's `PostToolUse` hook has `rpir` overwrite. `rpir` is the
+only writer of the log, `state.json` and the spec's `status:` line.
 
-**After a session resume or compaction,** the orchestrator re-reads the file and
-the integration branch's merges. It waits for agents recorded as running; after
-a compaction a `waiting` milestone keeps waiting for its implementer's report.
-After a process resume it resumes each running lead and verifier with SendMessage,
-telling a lead also that implementers it started
+The orchestrator records dispatches, hand-backs, verdicts, merges and blocks
+through `rpir` and reads `rpir show --json`. `state.json` holds, per repository,
+the path, integration worktree, branch, base and head; per milestone its status,
+worktree, branch and base, the lead's and verifier's agent ids with their outcomes
+and times, the time spent implementing, verifying and fixing, and the lead and
+verify round counts. The `SubagentStart` and `SubagentStop` hooks record
+`agent-started` and `agent-stopped` through `rpir` as well.
+
+**After a session resume or compaction,** the orchestrator re-reads `rpir show
+--json` and the integration branch's merges. It waits for agents shown as running;
+after a compaction a `waiting` milestone keeps waiting for its implementer's
+report. After a process resume it resumes each running lead and verifier with
+SendMessage, telling a lead also that implementers it started
 before the resume are gone: the lead checks the branch for each piece's commit and
 briefs a fresh implementer for unfinished work. An agent SendMessage can no longer
 reach is replaced by a fresh one; a fresh lead is told the earlier lead's commits
@@ -840,7 +916,7 @@ A small-tier change has no `plan.yaml`. The orchestrator builds one milestone fr
 the spec: number 1, the change's slug, the spec's title as goal, the files the
 Layout names as deliverables and paths, the repo's standard check, and one
 criterion per numbered requirement. The user confirms that contract, which stands
-in for an approved plan, and it is recorded in the state file. It then runs like
+in for an approved plan, and it is recorded in the log. It then runs like
 any milestone: a lead, its implementers and a verifier.
 
 ### What the orchestrator decides, and what goes to the user
@@ -873,7 +949,7 @@ criteria and the user's answers; concerns and how each was settled; the lead's
 decisions; replaced agents; and what agents observed but did not fix. Then the
 plan adjustments, the decisions the user made, and the merge conflicts resolved.
 A Repositories table at the top gives each repository's path, integration worktree,
-branch and base; review reads it there after the state file is gone. For a plan
+branch and base; review reads it there. For a plan
 that spans several repositories the milestones form one table per repository, and
 a merge order says which pull request merges first. Each lead's final CONCERNS and
 OBSERVED lines are copied verbatim. The retro checks every claim in it against the transcripts.
@@ -901,9 +977,9 @@ Review has two halves, and the user does the first.
    recorded per scope, and any class that recurred after its fix shipped. It does
    not walk through actions or file issues; the user decides what to change later,
    with `improve` and `improve-plugin`.
-5. When the code review is done, the skill sets `status: done` and commits the
-   change folder (including `audit/`) and `rpir/improvements/`; in untracked mode
-   it commits nothing.
+5. When the code review is done, the skill runs `rpir change status <change> done`, which
+   commits the change folder (including `audit/`), and commits `rpir/improvements/`;
+   in untracked mode it commits nothing.
 
 The review session runs on `roles.review-orchestrator.model` (default Opus) and
 tells the user before starting when it does not.
@@ -1123,9 +1199,9 @@ runs right after implement.
 
 While `/kentra-rpir:implement` runs, a side pane draws the plan as a graph, one box
 per milestone with its status, and a band above the prompt summarises the run. It
-recognises a lead by its `Lead M<n> <slug>` dispatch and a verifier by
-`Verify M<n> <slug>`, and reads a small-tier change as one milestone from the spec.
-The [README](../README.md#watching-an-implement-run) describes it.
+reads the change's `state.json` and `activity.json`, written by `rpir`, not
+transcripts, so any session shows the same graph, also after the orchestrator
+ended. The [README](../README.md#watching-an-implement-run) describes it.
 
 ## Plugin layout
 

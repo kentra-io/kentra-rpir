@@ -56,8 +56,9 @@ kentra-io/tap/milestoned-plan-dag`) and `jq` 1.6 or later. `node` 18 or later is
 optional: without it the findings are not recorded, and the nudge and the
 `improve` skills do nothing.
 
-The stages need `rpir` on PATH, at the same version as the plugin (`brew upgrade
-kentra-io/tap/rpir`).
+The stages need the `rpir` CLI 0.8.0 or later on PATH (`brew install
+kentra-io/tap/rpir`, `brew upgrade kentra-io/tap/rpir`); a stage stops with the
+install line otherwise. `rpir` writes all of a change's state.
 
 Optional: [`adr-sourced-constitution`](https://github.com/kentra-io/adr-sourced-constitution)
 for a project constitution that the plan stage and its reviewer read.
@@ -75,7 +76,7 @@ stages stop on it and do not migrate it.
 
 1. `/kentra-rpir:plan` with the idea, bug or chore. Answer the questions, confirm
    the tier, agree the spec, and approve the plan. The stage commits the change
-   folder.
+   folder, the first of the commits `rpir` makes at stage boundaries.
 2. `/kentra-rpir:implement` builds it on an integration branch in
    `.worktrees/<slug>/`, pushes it, and opens a pull request when the remote is GitHub and gh is
    authenticated.
@@ -102,12 +103,13 @@ number of milestones in progress at once, the verifier's cache window, the
 worktree location, and the `audit`. [`docs/process.md`](docs/process.md#rpirconfigyaml)
 explains every key.
 
-**User.** The first stage run on a machine asks four questions in one message and
+**User.** The first stage run on a machine asks five questions in one message and
 writes `${XDG_CONFIG_HOME:-~/.config}/kentra-rpir/config.yaml` from
 [`templates/user-config.yaml`](templates/user-config.yaml): record plugin
 findings from retros (default yes), nudge about them at session start (default
-no), the path of the plugin source (asked only when the nudge is on), and a
-default audit skill (default none). [`docs/process.md`](docs/process.md#the-user-config)
+no), the path of the plugin source (asked only when the nudge is on), a
+default audit skill (default none), and this machine's label for change claims
+(such as `factory-1`, never a hostname or username). [`docs/process.md`](docs/process.md#the-user-config)
 describes the keys.
 
 **Audit.** Set `audit: { skill: ponytail:ponytail-audit, args: "" }` in
@@ -212,20 +214,9 @@ that instead of toggling the pane.
 
 **Requirements and limits.** The pane needs Claude Code 2.1.287 or
 later. On older versions the rest of the plugin should work as
-before, without the pane. The pane rebuilds the run from the
-session's transcript, so a session that continues under a new id (a
-background hand-off, a resume) shows the run where it is, and the
-orchestrator's every turn end checks the pane against the transcript.
-Timings come from the last session's record when there is one; a box
-the pane first learns of from the transcript counts its time from
-then. The pane finds the plan through the change's `.local/sessions`
-file that registers the session, also when the session started in a folder
-above the project (a folder of several repositories). It recognises a
-dispatch by the prompt's first line; when the prompt points to a file
-instead, by that file's name (`m<n>-<slug>.lead.<k>.md`,
-`m<n>-<slug>.verify.<k>.md`) or, for a lead or verifier agent, by its
-description (`Lead M<n> <slug>`, `Verify M<n> <slug>`). A run in
-another terminal is not shown.
+before, without the pane. The pane reads the change's `state.json`
+and `activity.json`, written by `rpir`, so any session, also after the
+orchestrator ended, shows the same graph. It shows nothing for a `state.json` whose `schema` it does not know.
 
 ## History
 

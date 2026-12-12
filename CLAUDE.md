@@ -1,4 +1,4 @@
-# kentra-rpir — agent instructions
+# kentra-rpir
 
 This repository is a Claude Code plugin: skills, agents, workflows, scripts and
 templates. There is no build. `docs/process.md` is the process it implements;

@@ -59,7 +59,7 @@ test('rpir-graph toggles the pane', async ($, on) => {
 test('placeholder pane text', async $ => {
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', props: PANE_PROPS, requestId: 'rpir-graph' })
-    expect(await ui.find({ type: 'Text', text: 'No implement run in this session yet.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'No implement run found.' })).toBeDefined()
     await ui.unmount()
   }
 })

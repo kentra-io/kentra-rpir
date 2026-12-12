@@ -280,19 +280,22 @@ func (c *ctx) cancel(rel, message string) error {
 		if err := spec.SetStatus(mainSpec, "cancelled"); err != nil {
 			return fail("%v", err)
 		}
-		if err := c.record(rel, "status-changed", map[string]any{"status": "cancelled"}); err != nil {
-			return err
-		}
-		files, other := []string{rel + "/spec.md"}, false
+		files, joint, other := []string{rel + "/spec.md"}, false, false
 		if tracker.Enabled(c.root) {
 			board, file, err := tracker.TaskOf(c.root, rel)
 			if err != nil {
 				tracker.Warn(err)
 			} else if file != "" && board == c.root {
 				f, _ := filepath.Rel(c.root, file)
-				files = append(files, f)
+				files, joint = append(files, f), true
 			} else {
 				other = file != ""
+			}
+		}
+		record := func() error { return c.record(rel, "status-changed", map[string]any{"status": "cancelled"}) }
+		if joint {
+			if err := record(); err != nil {
+				return err
 			}
 		}
 		if _, err := c.git(c.root, append([]string{"add", "--"}, files...)...); err != nil {
@@ -300,6 +303,11 @@ func (c *ctx) cancel(rel, message string) error {
 		}
 		if _, err := c.git(c.root, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
 			return err
+		}
+		if !joint {
+			if err := record(); err != nil {
+				return err
+			}
 		}
 		if other {
 			c.trackerCommit(rel, message)

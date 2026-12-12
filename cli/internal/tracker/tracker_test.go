@@ -579,3 +579,263 @@ func TestImportOnlyKeepsChecklist(t *testing.T) {
 	rpir(t, clone, "change", "status", alpha, "done")
 	expect(t, "done", only(t, clone), "Done", 3, 3, "tier:standard")
 }
+
+const (
+	epicText = "---\ntitle: Big epic\ntype: epic\nstatus: draft\ntier: standard\nissue:\n---\n"
+	betaDir  = "rpir/changes/2026-12-02-beta/"
+	epicDir  = "rpir/changes/2026-12-03-ep/"
+)
+
+func commitCount(t *testing.T, dir string) int {
+	t.Helper()
+	var n int
+	fmt.Sscan(testtool.Git(t, dir, "rev-list", "--count", "HEAD"), &n)
+	return n
+}
+
+// deletedTask creates the change's task plus a decoy, deletes the change's task file and commits; it returns the old issue.
+func deletedTask(t *testing.T, work, change string) string {
+	t.Helper()
+	rpir(t, work, "change", "create", change)
+	rpir(t, work, "change", "status", change, "agreed")
+	rpir(t, work, "change", "status", change, "planned")
+	cmd := exec.Command("backlog", "task", "create", "Decoy", "-s", "Backlog")
+	cmd.Dir = work
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	commitAll(t, work, "tasks")
+	oldRef := issueLine(t, filepath.Join(work, "rpir/changes", change, "spec.md"))
+	files, _ := filepath.Glob(filepath.Join(work, "backlog/tasks/task-1 - *.md"))
+	if len(files) != 1 {
+		t.Fatalf("task-1 files: %v", files)
+	}
+	testtool.Git(t, work, "rm", "-q", files[0])
+	testtool.Git(t, work, "commit", "-q", "-m", "delete task")
+	return oldRef
+}
+
+func milestoneFiles(t *testing.T, board string) []string {
+	t.Helper()
+	m, _ := filepath.Glob(filepath.Join(board, "backlog/milestones/m-*.md"))
+	return m
+}
+
+func TestSyncCreatesAndRecreates(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	const gammaName = "2026-12-04-gamma"
+	gammaSpec := "rpir/changes/" + gammaName + "/spec.md"
+	oldRef := deletedTask(t, work, gammaName)
+	write(t, filepath.Join(work, alphaSpec), specText("alpha", "agreed", "issue:\n"))
+	write(t, filepath.Join(work, betaDir, "spec.md"), specText("beta", "done", "issue:\n"))
+	write(t, filepath.Join(work, epicDir, "spec.md"), epicText)
+	commitAll(t, work, "changes")
+	before := commitCount(t, work)
+
+	rpir(t, work, "tracker", "sync")
+
+	if commitCount(t, work) != before+1 {
+		t.Fatalf("want one new commit, got %d", commitCount(t, work)-before)
+	}
+	byID := map[string]task{}
+	for _, tk := range tasks(t, work) {
+		byID[strings.ToLower(tk.ID)] = tk
+	}
+	alphaID := strings.TrimPrefix(issueLine(t, filepath.Join(work, alphaSpec)), ".#")
+	gammaRef := issueLine(t, filepath.Join(work, gammaSpec))
+	gammaID := strings.TrimPrefix(gammaRef, ".#")
+	if len(byID) != 3 || byID[strings.ToLower(alphaID)].Status != "Agreed" || byID[strings.ToLower(gammaID)].Status != "Planned" {
+		t.Fatalf("tasks %+v; alpha %q gamma %q", byID, alphaID, gammaID)
+	}
+	if gammaRef == oldRef {
+		t.Fatalf("gamma kept its old issue %s", oldRef)
+	}
+	if v := issueLine(t, filepath.Join(work, betaDir, "spec.md")); v != "" {
+		t.Fatalf("done change got issue %q", v)
+	}
+	ms := milestoneFiles(t, work)
+	if epic := issueLine(t, filepath.Join(work, epicDir, "spec.md")); len(ms) != 1 || !strings.HasPrefix(filepath.Base(ms[0]), strings.TrimPrefix(epic, ".#")+" - ") {
+		t.Fatalf("epic issue %q, milestones %v", epic, ms)
+	}
+	want := []string{alphaSpec, gammaSpec, epicDir + "spec.md"}
+	for _, f := range append([]string{ms[0]}, taskPaths(t, work, alphaID, gammaID)...) {
+		rel, _ := filepath.Rel(work, f)
+		want = append(want, rel)
+	}
+	slices.Sort(want)
+	if got := strings.Split(testtool.Git(t, work, "show", "--name-only", "--format=", "HEAD"), "\n"); !slices.Equal(got, want) {
+		t.Fatalf("commit holds %v, want %v", got, want)
+	}
+}
+
+func taskPaths(t *testing.T, board string, ids ...string) []string {
+	t.Helper()
+	var out []string
+	for _, id := range ids {
+		f, _ := filepath.Glob(filepath.Join(board, "backlog/tasks", strings.ToLower(id)+" - *.md"))
+		if len(f) != 1 {
+			t.Fatalf("task file of %s: %v", id, f)
+		}
+		out = append(out, f[0])
+	}
+	return out
+}
+
+func TestSyncRecreatesOnBranch(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	oldRef := deletedTask(t, work, alpha)
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	rpir(t, work, "change", "status", alpha, "implementing")
+	mainSpec := read(t, filepath.Join(work, alphaSpec))
+	if _, err := os.Stat(filepath.Join(work, ".worktrees/alpha", alphaSpec)); err != nil {
+		t.Fatal(err)
+	}
+
+	rpir(t, work, "tracker", "sync")
+
+	newRef := issueLine(t, filepath.Join(work, ".worktrees/alpha", alphaSpec))
+	if newRef == oldRef || len(tasks(t, work)) != 2 {
+		t.Fatalf("issue %q (old %q), tasks %+v", newRef, oldRef, tasks(t, work))
+	}
+	taskPaths(t, work, strings.TrimPrefix(newRef, ".#"))
+	if got := testtool.Git(t, work, "show", "rpir/alpha:"+alphaSpec); !strings.Contains(got, "issue: "+newRef) {
+		t.Fatalf("branch spec lacks %s:\n%s", newRef, got)
+	}
+	if read(t, filepath.Join(work, alphaSpec)) != mainSpec {
+		t.Fatal("main's spec changed")
+	}
+}
+
+func TestSyncTwiceChangesNothing(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	write(t, filepath.Join(work, alphaSpec), specText("alpha", "draft", "issue:\n"))
+	write(t, filepath.Join(work, betaDir, "spec.md"), specText("beta", "agreed", "issue:\n"))
+	write(t, filepath.Join(work, epicDir, "spec.md"), epicText)
+	commitAll(t, work, "changes")
+	rpir(t, work, "tracker", "sync")
+	head := testtool.Git(t, work, "rev-parse", "HEAD")
+	epic := read(t, filepath.Join(work, epicDir, "spec.md"))
+
+	rpir(t, work, "tracker", "sync")
+
+	if len(milestoneFiles(t, work)) != 1 || len(tasks(t, work)) != 2 {
+		t.Fatalf("milestones %v, tasks %+v", milestoneFiles(t, work), tasks(t, work))
+	}
+	if read(t, filepath.Join(work, epicDir, "spec.md")) != epic {
+		t.Fatal("epic spec changed")
+	}
+	if got := testtool.Git(t, work, "status", "--porcelain"); got != "" {
+		t.Fatalf("status %q", got)
+	}
+	if testtool.Git(t, work, "rev-parse", "HEAD") != head {
+		t.Fatal("HEAD moved")
+	}
+}
+
+func TestSyncNeverRewritesExisting(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.Require(t, "milestoned-plan-dag")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	bare := withOrigin(t, work)
+	rpir(t, work, "change", "create", alpha)
+	rpir(t, work, "change", "status", alpha, "agreed")
+	rpir(t, work, "change", "status", alpha, "planned")
+	write(t, filepath.Join(work, "rpir/changes", alpha, "plan.yaml"), planYAML("one", "two"))
+	commitAll(t, work, "plan")
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	rpir(t, work, "plan", "sync", alpha)
+	write(t, filepath.Join(work, alphaSpec), strings.Replace(read(t, filepath.Join(work, alphaSpec)), "status: planned", "status: implementing", 1))
+	commitAll(t, work, "implementing")
+	testtool.Git(t, work, "push", "-q", "origin", "main")
+	clone := filepath.Join(t.TempDir(), "clone")
+	testtool.Git(t, filepath.Dir(clone), "clone", "-q", bare, clone)
+	file := taskFileOf(t, clone)
+	before, head := read(t, filepath.Join(clone, file)), testtool.Git(t, clone, "rev-parse", "HEAD")
+	if !strings.Contains(before, "Planned") {
+		t.Fatalf("task is not Planned:\n%s", before)
+	}
+
+	rpir(t, clone, "tracker", "sync")
+
+	if read(t, filepath.Join(clone, file)) != before || testtool.Git(t, clone, "rev-parse", "HEAD") != head {
+		t.Fatal("sync rewrote the task or committed")
+	}
+}
+
+func TestSyncRefusesWhenBehind(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	bare := withOrigin(t, work)
+	clone := filepath.Join(t.TempDir(), "clone")
+	testtool.Git(t, filepath.Dir(clone), "clone", "-q", bare, clone)
+	write(t, filepath.Join(work, "moved.txt"), "x\n")
+	commitAll(t, work, "moved")
+	testtool.Git(t, work, "push", "-q", "origin", "main")
+	write(t, filepath.Join(clone, alphaSpec), specText("alpha", "agreed", "issue: .#task-9\n"))
+	write(t, filepath.Join(clone, epicDir, "spec.md"), epicText)
+	alphaText := read(t, filepath.Join(clone, alphaSpec))
+	head := testtool.Git(t, clone, "rev-parse", "HEAD")
+
+	_, errOut := rpir(t, clone, "tracker", "sync")
+
+	if !strings.Contains(errOut, "is behind its upstream") {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if len(tasks(t, clone)) != 0 || len(milestoneFiles(t, clone)) != 0 {
+		t.Fatal("sync created a task or milestone")
+	}
+	if read(t, filepath.Join(clone, alphaSpec)) != alphaText || read(t, filepath.Join(clone, epicDir, "spec.md")) != epicText {
+		t.Fatal("sync edited an issue")
+	}
+	if testtool.Git(t, clone, "rev-parse", "HEAD") != head {
+		t.Fatal("sync committed")
+	}
+}
+
+func TestAssigneeFromClaim(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	xdg := t.TempDir()
+	write(t, filepath.Join(xdg, "kentra-rpir", "config.yaml"), "claimLabel: factory-1\n")
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	a := boardRepo(t, filepath.Join(t.TempDir(), "a"))
+	bare := withOrigin(t, a)
+	rpir(t, a, "change", "create", alpha)
+	rpir(t, a, "change", "status", alpha, "agreed")
+	rpir(t, a, "change", "status", alpha, "planned")
+	commitAll(t, a, "planned")
+	testtool.Git(t, a, "push", "-q", "origin", "main")
+	testtool.Git(t, a, "branch", "rpir/alpha")
+	b := filepath.Join(t.TempDir(), "b")
+	testtool.Git(t, filepath.Dir(b), "clone", "-q", bare, b)
+	file := taskFileOf(t, a)
+
+	rpir(t, a, "claim", "take", alpha, "--stage", "implement")
+	rpir(t, a, "change", "status", alpha, "implementing")
+	committed := testtool.Git(t, a, "show", "HEAD:"+file)
+	if !strings.Contains(committed, "factory-1") {
+		t.Fatalf("committed task lacks the assignee:\n%s", committed)
+	}
+	testtool.Git(t, b, "pull", "-q")
+	pulled, head := read(t, filepath.Join(b, file)), testtool.Git(t, b, "rev-parse", "HEAD")
+	if !strings.Contains(pulled, "factory-1") {
+		t.Fatalf("pulled task lacks the assignee:\n%s", pulled)
+	}
+
+	rpir(t, b, "tracker", "sync")
+	if read(t, filepath.Join(b, file)) != pulled || testtool.Git(t, b, "rev-parse", "HEAD") != head {
+		t.Fatal("sync touched the claimed task")
+	}
+	rpir(t, a, "claim", "release", alpha)
+	if got := read(t, filepath.Join(a, file)); strings.TrimSpace(got) != committed {
+		t.Fatalf("task after release differs from the commit:\n%s\n---\n%s", got, committed)
+	}
+}

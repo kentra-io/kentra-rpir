@@ -10,9 +10,15 @@ import (
 )
 
 func cmdTracker(c *ctx, args []string) error {
-	want := map[string]int{"init": 1, "link": 3, "commit": 3}[append(args, "")[0]]
+	want := map[string]int{"init": 1, "link": 3, "commit": 3, "sync": 1}[append(args, "")[0]]
 	if want == 0 || len(args) != want {
-		return usage("want: tracker init | link <change> <repo>#<task id> | commit <change> <message>")
+		return usage("want: tracker init | link <change> <repo>#<task id> | commit <change> <message> | sync")
+	}
+	if args[0] == "sync" {
+		if err := tracker.SyncAll(c.root); err != nil {
+			return fail("%v", err)
+		}
+		return nil
 	}
 	if args[0] == "init" {
 		if err := tracker.Init(c.root); err != nil {

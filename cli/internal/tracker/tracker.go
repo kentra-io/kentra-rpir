@@ -199,6 +199,11 @@ func epicMilestone(board, epicSpec string) (string, error) {
 	if _, id, ok := strings.Cut(field(epicSpec, "issue"), "#"); ok && id != "" {
 		return id, nil
 	}
+	return addMilestone(board, epicSpec)
+}
+
+// addMilestone creates the epic's milestone and writes issue: .#<id> in the epic spec.
+func addMilestone(board, epicSpec string) (string, error) {
 	out, err := run(board, "milestone", "add", field(epicSpec, "title"))
 	if err != nil {
 		return "", err
@@ -470,18 +475,28 @@ func Commit(root, change, message string) error {
 	if !project.HasRemote(board) {
 		return nil
 	}
-	sync := func() error {
-		if _, err := gitIn(board, "pull", "--rebase", "--autostash"); err != nil {
-			return err
-		}
-		_, err := gitIn(board, "push")
+	if err := pushMain(board); err != nil {
+		rel, _ := filepath.Rel(board, file)
+		Warn(notice(fmt.Sprintf("committed %s in %s but the push failed; it stays local: %v", rel, board, err)))
+	}
+	return nil
+}
+
+// pushMain pulls and pushes the board's current branch to origin, retrying once.
+func pushMain(board string) error {
+	branch, err := gitIn(board, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
 		return err
 	}
-	if err := sync(); err != nil {
-		if err = sync(); err != nil {
-			rel, _ := filepath.Rel(board, file)
-			Warn(notice(fmt.Sprintf("committed %s in %s but the push failed; it stays local: %v", rel, board, err)))
+	try := func() error {
+		if _, err := gitIn(board, "pull", "--rebase", "--autostash", "origin", branch); err != nil {
+			return err
 		}
+		_, err := gitIn(board, "push", "origin", "HEAD:"+branch)
+		return err
+	}
+	if err := try(); err != nil {
+		return try()
 	}
 	return nil
 }

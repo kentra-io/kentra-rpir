@@ -360,6 +360,24 @@ func TestBacklogTaskNeverOnBranch(t *testing.T) {
 	if got := testtool.Git(t, work, "show", "main:"+file); !strings.Contains(got, "status: In review") {
 		t.Fatalf("task file on main:\n%s", got)
 	}
+
+	n := commitCount(t, work, "main")
+	mustRun(t, work, "change", "status", name, "done")
+	if got := commitCount(t, work, "main"); got != n+1 {
+		t.Fatalf("done: want %d commits on main, got %d", n+1, got)
+	}
+	if got := testtool.Git(t, work, "show", "--name-only", "--format=", "main"); got != file {
+		t.Fatalf("done: main commit holds %q, want %q", got, file)
+	}
+	if got := testtool.Git(t, work, "show", "main:"+file); !strings.Contains(got, "status: Done") {
+		t.Fatalf("task file on main:\n%s", got)
+	}
+	if got := testtool.Git(t, work, "diff", "--name-only", base, "rpir/alpha"); strings.Contains(got, "backlog/") {
+		t.Fatalf("branch holds %q", got)
+	}
+	if got := testtool.Git(t, work, "log", "--name-only", "--format=", base+"..rpir/alpha"); strings.Contains(got, "backlog/") {
+		t.Fatalf("branch commits hold %q", got)
+	}
 }
 
 func TestCancelCommitsSpecAndBacklogTask(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/events"
 	"github.com/kentra-io/kentra-rpir/cli/internal/plan"
-	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
+	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
 )
 
 // update loads the change, then runs one run-event constructor under the state lock.
@@ -41,7 +41,7 @@ func cmdPlan(c *ctx, args []string) error {
 		return err
 	}
 	root := c.root
-	wt, err := c.existingWorktree(project.Slug(rel))
+	wt, err := tracker.IntegrationWorktree(c.root, rel)
 	if err != nil {
 		return err
 	}

@@ -839,3 +839,78 @@ func TestAssigneeFromClaim(t *testing.T) {
 		t.Fatalf("task after release differs from the commit:\n%s\n---\n%s", got, committed)
 	}
 }
+
+func TestTrackerCommitPushesToEmptyOrigin(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	rpir(t, work, "change", "create", alpha)
+	commitAll(t, work, "task")
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	testtool.Git(t, filepath.Dir(bare), "init", "-q", "--bare", bare)
+	testtool.Git(t, work, "remote", "add", "origin", bare)
+	file := taskFileOf(t, work)
+
+	rpir(t, work, "change", "status", alpha, "agreed")
+	_, errOut := rpir(t, work, "tracker", "commit", alpha, "task: agreed")
+
+	if strings.Contains(errOut, "stays local") {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if got := testtool.Git(t, bare, "show", "--name-only", "--format=", "main"); got != file {
+		t.Fatalf("pushed commit holds %q, want %q", got, file)
+	}
+}
+
+func TestSyncSkipsBranchesWhenClaimsUnreadable(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	write(t, filepath.Join(work, alphaSpec), specText("alpha", "draft", "issue:\n"))
+	write(t, filepath.Join(work, betaDir, "spec.md"), specText("beta", "draft", "issue:\n"))
+	commitAll(t, work, "changes")
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	withOrigin(t, work)
+	testtool.Git(t, work, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+
+	_, errOut := rpir(t, work, "tracker", "sync")
+
+	if !strings.Contains(errOut, "cannot read claims on") {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if len(tasks(t, work)) != 1 || issueLine(t, filepath.Join(work, betaDir, "spec.md")) == "" || issueLine(t, filepath.Join(work, alphaSpec)) != "" {
+		t.Fatalf("tasks %+v, alpha issue %q, beta issue %q", tasks(t, work), issueLine(t, filepath.Join(work, alphaSpec)), issueLine(t, filepath.Join(work, betaDir, "spec.md")))
+	}
+}
+
+func TestIntegrationWorktreeOutsideWorktreesDir(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	rpir(t, work, "change", "create", alpha)
+	cmd := exec.Command("backlog", "task", "create", "Linked", "-s", "Backlog")
+	cmd.Dir = work
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	commitAll(t, work, "tasks")
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	testtool.Git(t, work, "worktree", "add", "-q", elsewhere, "rpir/alpha")
+	mainIssue := issueLine(t, filepath.Join(work, alphaSpec))
+
+	rpir(t, work, "tracker", "link", alpha, ".#TASK-2")
+
+	if v := issueLine(t, filepath.Join(elsewhere, alphaSpec)); v != ".#TASK-2" {
+		t.Fatalf("worktree issue %q", v)
+	}
+	if v := issueLine(t, filepath.Join(work, alphaSpec)); v != mainIssue {
+		t.Fatalf("main issue %q, was %q", v, mainIssue)
+	}
+	rpir(t, work, "change", "status", alpha, "agreed")
+	for _, tk := range tasks(t, work) {
+		if want := map[string]string{"TASK-1": "Drafting", "TASK-2": "Agreed"}[tk.ID]; tk.Status != want {
+			t.Fatalf("task %+v, want %s", tk, want)
+		}
+	}
+}

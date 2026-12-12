@@ -98,10 +98,16 @@ func SyncAll(root string) error {
 	}
 
 	claims := map[string]claim.Claim{}
-	if cs, err := claim.List(root); err == nil {
-		for _, c := range cs {
-			claims[c.Change] = c
+	cs, claimsErr := claim.List(root)
+	for _, c := range cs {
+		claims[c.Change] = c
+	}
+	if claimsErr != nil {
+		remote, err := gitIn(root, "remote", "get-url", "origin")
+		if err != nil {
+			remote = "origin"
 		}
+		Warn(notice(fmt.Sprintf("cannot read claims on %s: %v; skipping changes with an integration branch", remote, claimsErr)))
 	}
 	for _, it := range changes {
 		sp := specOf(root, it.rel)
@@ -122,6 +128,9 @@ func SyncAll(root string) error {
 			if _, err := TaskFile(board, id); err == nil {
 				continue
 			}
+		}
+		if wt, _ := IntegrationWorktree(root, it.rel); claimsErr != nil && (wt != "" || hasBranch(root, it.rel)) {
+			continue
 		}
 		if _, held := claims[filepath.Base(it.rel)]; held && claim.CheckHolder(root, it.rel) != nil {
 			Warn(notice(fmt.Sprintf("%s is claimed by another machine; no task created", it.rel)))
@@ -172,7 +181,10 @@ func writeIssue(root, rel, sp, ref string) error {
 	if sp == filepath.Join(root, rel, "spec.md") {
 		return nil
 	}
-	wt := filepath.Join(root, ".worktrees", project.Slug(rel))
+	wt, err := IntegrationWorktree(root, rel)
+	if err != nil || wt == "" {
+		return fmt.Errorf("no worktree on rpir/%s: %v", project.Slug(rel), err)
+	}
 	specRel := rel + "/spec.md"
 	if _, err := gitIn(wt, "add", "--", specRel); err != nil {
 		return err

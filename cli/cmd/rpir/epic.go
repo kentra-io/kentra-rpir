@@ -10,6 +10,7 @@ import (
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
+	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
 )
 
 const missing = "(missing)"
@@ -55,7 +56,7 @@ func (c *ctx) linkEpic(rel, ref string) error {
 	}
 	ref = filepath.ToSlash(filepath.Clean(repo)) + "#" + folder
 	target := filepath.Join(c.root, rel, "spec.md")
-	if wt, err := c.existingWorktree(project.Slug(rel)); err != nil {
+	if wt, err := tracker.IntegrationWorktree(c.root, rel); err != nil {
 		return err
 	} else if wt != "" {
 		target = filepath.Join(wt, rel, "spec.md")

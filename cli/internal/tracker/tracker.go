@@ -255,11 +255,13 @@ func Create(root, change string) (string, error) {
 
 // specOf returns the change's spec in its integration worktree when there is one, else on the main checkout.
 func specOf(root, change string) string {
-	p := filepath.Join(root, ".worktrees", project.Slug(change), change, "spec.md")
-	if _, err := os.Stat(p); err != nil {
-		p = filepath.Join(root, change, "spec.md")
+	if wt, _ := IntegrationWorktree(root, change); wt != "" {
+		p := filepath.Join(wt, change, "spec.md")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
 	}
-	return p
+	return filepath.Join(root, change, "spec.md")
 }
 
 // issueOf reads the change's issue from its spec, the integration worktree's first, falling back to the state.
@@ -486,6 +488,10 @@ func Commit(root, change, message string) error {
 func pushMain(board string) error {
 	branch, err := gitIn(board, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
+		return err
+	}
+	if _, err := gitIn(board, "ls-remote", "--exit-code", "origin", "refs/heads/"+branch); err != nil {
+		_, err := gitIn(board, "push", "-u", "origin", "HEAD:"+branch)
 		return err
 	}
 	try := func() error {

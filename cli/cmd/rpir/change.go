@@ -180,7 +180,7 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
 // integrationWorktree returns the worktree on rpir/<slug>, adding one when the branch exists; "" when none can be had.
 func (c *ctx) integrationWorktree(rel, slug string) (string, error) {
 	branch := "rpir/" + slug
-	if path, err := c.existingWorktree(slug); path != "" || err != nil {
+	if path, err := tracker.IntegrationWorktree(c.root, rel); path != "" || err != nil {
 		return path, err
 	}
 	wt := filepath.Join(c.root, ".worktrees", slug)
@@ -205,27 +205,6 @@ func (c *ctx) integrationWorktree(rel, slug string) (string, error) {
 		return "", err
 	}
 	return wt, nil
-}
-
-// existingWorktree returns the worktree already on rpir/<slug>; "" when there is none.
-func (c *ctx) existingWorktree(slug string) (string, error) {
-	list, err := c.git(c.root, "worktree", "list", "--porcelain")
-	if err != nil {
-		return "", err
-	}
-	for _, rec := range strings.Split(list, "\n\n") {
-		path, onBranch := "", false
-		for _, l := range strings.Split(rec, "\n") {
-			if p, ok := strings.CutPrefix(l, "worktree "); ok {
-				path = p
-			}
-			onBranch = onBranch || l == "branch refs/heads/rpir/"+slug
-		}
-		if onBranch {
-			return path, nil
-		}
-	}
-	return "", nil
 }
 
 func (c *ctx) excludeWorktrees() error {

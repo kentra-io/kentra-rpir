@@ -1,4 +1,4 @@
-// Package tracker mirrors a change's state onto its Backlog.md task; it edits task files and never commits.
+// Package tracker mirrors a change's state onto its Backlog.md task; it edits task files and commits them only through Commit.
 package tracker
 
 import (
@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kentra-io/kentra-rpir/cli/internal/claim"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
@@ -34,14 +35,24 @@ type notice string
 
 func (n notice) Error() string { return string(n) }
 
-// Warn prints err as a warning on stderr.
+var (
+	warnMu sync.Mutex
+	warned = map[string]bool{}
+)
+
+// Warn prints err as a warning on stderr, each distinct message once per process.
 func Warn(err error) {
+	msg := "Backlog.md task not updated: " + err.Error()
 	var n notice
 	if errors.As(err, &n) {
-		fmt.Fprintf(os.Stderr, "rpir: warning: %s\n", n)
-		return
+		msg = string(n)
 	}
-	fmt.Fprintf(os.Stderr, "rpir: warning: Backlog.md task not updated: %v\n", err)
+	warnMu.Lock()
+	defer warnMu.Unlock()
+	if !warned[msg] {
+		warned[msg] = true
+		fmt.Fprintf(os.Stderr, "rpir: warning: %s\n", msg)
+	}
 }
 
 // Enabled reports whether the project at root turns the Backlog.md adapter on.
@@ -237,13 +248,18 @@ func Create(root, change string) (string, error) {
 	return repo + "#" + m[1], nil
 }
 
+// specOf returns the change's spec in its integration worktree when there is one, else on the main checkout.
+func specOf(root, change string) string {
+	p := filepath.Join(root, ".worktrees", project.Slug(change), change, "spec.md")
+	if _, err := os.Stat(p); err != nil {
+		p = filepath.Join(root, change, "spec.md")
+	}
+	return p
+}
+
 // issueOf reads the change's issue from its spec, the integration worktree's first, falling back to the state.
 func issueOf(root string, s state.State) string {
-	p := filepath.Join(root, ".worktrees", project.Slug(s.Change), s.Change, "spec.md")
-	if _, err := os.Stat(p); err != nil {
-		p = filepath.Join(root, s.Change, "spec.md")
-	}
-	if v := field(p, "issue"); v != "" {
+	if v := field(specOf(root, s.Change), "issue"); v != "" {
 		return v
 	}
 	return s.Issue
@@ -373,4 +389,112 @@ func Init(root string) error {
 		}
 	}
 	return os.WriteFile(cfgPath, data, 0o644)
+}
+
+// Link points the change at the existing task ref (<repo>#<task id>) by writing issue: in its spec; it commits nothing.
+func Link(root, change, ref string) error {
+	repo, id, ok := strings.Cut(ref, "#")
+	if !ok || repo == "" || id == "" {
+		return fmt.Errorf("want <repo>#<task id>, got %q", ref)
+	}
+	board, err := boardAt(root, repo)
+	if err != nil {
+		return err
+	}
+	if _, err := TaskFile(board, id); err != nil {
+		return err
+	}
+	return spec.SetField(specOf(root, change), "issue", ref)
+}
+
+// TaskOf returns the board and the task file of the change's issue; file is "" when it has none.
+func TaskOf(root, change string) (boardRoot, file string, err error) {
+	repo, id, ok := strings.Cut(field(specOf(root, change), "issue"), "#")
+	if !ok || id == "" {
+		return "", "", nil
+	}
+	if boardRoot, err = boardAt(root, repo); err != nil {
+		return "", "", err
+	}
+	file, err = TaskFile(boardRoot, id)
+	return boardRoot, file, err
+}
+
+func gitIn(dir string, args ...string) (string, error) {
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Commit commits the change's task file on the board's main checkout, with the epic's milestone file and spec when they are new or modified, then pushes.
+func Commit(root, change, message string) error {
+	if !Enabled(root) {
+		return nil
+	}
+	board, file, err := TaskOf(root, change)
+	if err != nil || file == "" {
+		return err
+	}
+	cands := []string{file}
+	if epicRoot, epicSpec, ok := epicOf(root, change); ok && epicRoot == board {
+		cands = append(cands, epicSpec)
+		if _, id, _ := strings.Cut(field(epicSpec, "issue"), "#"); id != "" {
+			m, _ := filepath.Glob(filepath.Join(board, "backlog", "milestones", id+" - *.md"))
+			cands = append(cands, m...)
+		}
+	}
+	var files []string
+	for _, f := range cands {
+		out, err := gitIn(board, "status", "--porcelain", "--", f)
+		if err != nil {
+			return err
+		}
+		if out != "" {
+			files = append(files, f)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	if err := claim.CheckHolder(root, change); err != nil {
+		return err
+	}
+	if _, err := gitIn(board, append([]string{"add", "--"}, files...)...); err != nil {
+		return err
+	}
+	if _, err := gitIn(board, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
+		return err
+	}
+	if !project.HasRemote(board) {
+		return nil
+	}
+	sync := func() error {
+		if _, err := gitIn(board, "pull", "--rebase", "--autostash"); err != nil {
+			return err
+		}
+		_, err := gitIn(board, "push")
+		return err
+	}
+	if err := sync(); err != nil {
+		if err = sync(); err != nil {
+			rel, _ := filepath.Rel(board, file)
+			Warn(notice(fmt.Sprintf("committed %s in %s but the push failed; it stays local: %v", rel, board, err)))
+		}
+	}
+	return nil
+}
+
+// Restore puts the committed task file back when the board's checkout holds uncommitted edits to it.
+func Restore(root, change string) error {
+	board, file, err := TaskOf(root, change)
+	if err != nil || file == "" {
+		return err
+	}
+	if _, err := gitIn(board, "diff", "--quiet", "HEAD", "--", file); err == nil {
+		return nil
+	}
+	_, err = gitIn(board, "checkout", "--", file)
+	return err
 }

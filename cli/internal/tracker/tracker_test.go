@@ -427,3 +427,155 @@ func TestInitWritesNoAgentFiles(t *testing.T) {
 		}
 	}
 }
+
+func taskFileOf(t *testing.T, board string) string {
+	t.Helper()
+	m, _ := filepath.Glob(filepath.Join(board, "backlog/tasks/*.md"))
+	if len(m) != 1 {
+		t.Fatalf("task files: %v", m)
+	}
+	rel, _ := filepath.Rel(board, m[0])
+	return rel
+}
+
+// withOrigin gives repo a bare origin it tracks.
+func withOrigin(t *testing.T, repo string) string {
+	t.Helper()
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	testtool.Git(t, filepath.Dir(bare), "init", "-q", "--bare", bare)
+	testtool.Git(t, repo, "remote", "add", "origin", bare)
+	testtool.Git(t, repo, "push", "-q", "-u", "origin", "main")
+	return bare
+}
+
+// reviewed runs alpha to in-review with milestones one..three, the first n done, and returns the repository.
+func reviewed(t *testing.T, work string, n int) {
+	t.Helper()
+	rpir(t, work, "change", "create", alpha)
+	rpir(t, work, "change", "status", alpha, "agreed")
+	rpir(t, work, "change", "status", alpha, "planned")
+	write(t, filepath.Join(work, "rpir/changes", alpha, "plan.yaml"), planYAML("one", "two", "three"))
+	commitAll(t, work, "plan")
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	rpir(t, work, "plan", "sync", alpha)
+	rpir(t, work, "change", "status", alpha, "implementing")
+	for _, m := range []string{"one", "two", "three"}[:n] {
+		rpir(t, work, "agent", "add", alpha, m, "L"+m, "--role", "lead")
+		rpir(t, work, "agent", "outcome", alpha, "L"+m, "DONE")
+		rpir(t, work, "agent", "add", alpha, m, "V"+m, "--role", "verifier")
+		rpir(t, work, "agent", "outcome", alpha, "V"+m, "PASS")
+		rpir(t, work, "milestone", "done", alpha, m)
+	}
+}
+
+func TestLinkExistingBacklogTask(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	cmd := exec.Command("backlog", "task", "create", "Linked", "-s", "Backlog")
+	cmd.Dir = work
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	id := only(t, work).ID
+	write(t, filepath.Join(work, alphaSpec), specText("alpha", "draft", ""))
+
+	rpir(t, work, "tracker", "link", alpha, ".#"+id)
+	if v := issueLine(t, filepath.Join(work, alphaSpec)); v != ".#"+id {
+		t.Fatalf("issue %q", v)
+	}
+	rpir(t, work, "change", "create", alpha)
+	rpir(t, work, "change", "status", alpha, "agreed")
+	if got := only(t, work); got.ID != id || got.Status != "Agreed" {
+		t.Fatalf("task %+v", got)
+	}
+	if _, _, code := testtool.Run(t, work, "tracker", "link", alpha, ".#task-99"); code != 1 {
+		t.Fatalf("link to a missing task exited %d", code)
+	}
+}
+
+func TestTrackerCommitRebasesOntoMovedMain(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	rpir(t, work, "change", "create", alpha)
+	write(t, filepath.Join(work, "other.txt"), "one\n")
+	commitAll(t, work, "task")
+	bare := withOrigin(t, work)
+
+	other := filepath.Join(t.TempDir(), "other")
+	testtool.Git(t, filepath.Dir(other), "clone", "-q", bare, other)
+	write(t, filepath.Join(other, "moved.txt"), "x\n")
+	commitAll(t, other, "moved")
+	testtool.Git(t, other, "push", "-q", "origin", "main")
+	moved := testtool.Git(t, other, "rev-parse", "HEAD")
+
+	rpir(t, work, "change", "status", alpha, "agreed")
+	write(t, filepath.Join(work, "other.txt"), "two\n")
+	file := taskFileOf(t, work)
+	rpir(t, work, "tracker", "commit", alpha, "task: agreed")
+
+	if got := testtool.Git(t, bare, "rev-parse", "main^"); got != moved {
+		t.Fatalf("origin main's parent %s, want %s", got, moved)
+	}
+	if got := testtool.Git(t, bare, "show", "--name-only", "--format=", "main"); got != file {
+		t.Fatalf("pushed commit holds %q, want %q", got, file)
+	}
+	if got := testtool.Git(t, work, "status", "--porcelain"); !strings.Contains(got, "M other.txt") || strings.Contains(got, "backlog") {
+		t.Fatalf("status %q", got)
+	}
+}
+
+func TestReleaseRestoresTaskFile(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.Require(t, "milestoned-plan-dag")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	withOrigin(t, work)
+	xdg := t.TempDir()
+	write(t, filepath.Join(xdg, "kentra-rpir", "config.yaml"), "claimLabel: tester\n")
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	rpir(t, work, "change", "create", alpha)
+	rpir(t, work, "change", "status", alpha, "agreed")
+	rpir(t, work, "change", "status", alpha, "planned")
+	write(t, filepath.Join(work, "rpir/changes", alpha, "plan.yaml"), planYAML("one", "two"))
+	commitAll(t, work, "plan")
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	rpir(t, work, "plan", "sync", alpha)
+	rpir(t, work, "claim", "take", alpha, "--stage", "implement")
+	rpir(t, work, "change", "status", alpha, "implementing")
+	rpir(t, work, "agent", "add", alpha, "one", "Lone", "--role", "lead")
+	rpir(t, work, "agent", "outcome", alpha, "Lone", "DONE")
+	rpir(t, work, "agent", "add", alpha, "one", "Vone", "--role", "verifier")
+	rpir(t, work, "agent", "outcome", alpha, "Vone", "PASS")
+	rpir(t, work, "milestone", "done", alpha, "one")
+	file := taskFileOf(t, work)
+	if testtool.Git(t, work, "status", "--porcelain") == "" {
+		t.Fatal("the task file has no uncommitted progress")
+	}
+
+	rpir(t, work, "claim", "release", alpha)
+	if got, want := read(t, filepath.Join(work, file)), testtool.Git(t, work, "show", "HEAD:"+file); strings.TrimSpace(got) != want {
+		t.Fatalf("task file differs from HEAD:\n%s\n---\n%s", got, want)
+	}
+	if got := testtool.Git(t, work, "status", "--porcelain"); got != "" {
+		t.Fatalf("status %q", got)
+	}
+}
+
+func TestImportOnlyKeepsChecklist(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.Require(t, "milestoned-plan-dag")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	bare := withOrigin(t, work)
+	reviewed(t, work, 2)
+	rpir(t, work, "change", "status", alpha, "in-review")
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	testtool.Git(t, filepath.Dir(clone), "clone", "-q", bare, clone)
+	rpir(t, clone, "change", "create", alpha)
+	expect(t, "import", only(t, clone), "In review", 2, 3, "tier:standard", "waiting:owner")
+	rpir(t, clone, "change", "status", alpha, "done")
+	expect(t, "done", only(t, clone), "Done", 3, 3, "tier:standard")
+}

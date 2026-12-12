@@ -8,6 +8,7 @@ import (
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/claim"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
+	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
 )
 
 func cmdClaim(c *ctx, args []string) error {
@@ -61,6 +62,11 @@ func cmdClaim(c *ctx, args []string) error {
 	if sub == "release" {
 		if err := claim.Release(c.root, rel, *force); err != nil {
 			return fail("%v", err)
+		}
+		if tracker.Enabled(c.root) {
+			if err := tracker.Restore(c.root, rel); err != nil {
+				tracker.Warn(err)
+			}
 		}
 		fmt.Println("released")
 		return nil

@@ -12,6 +12,7 @@ import (
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
+	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
 )
 
 const specTemplate = `---
@@ -145,7 +146,11 @@ func (c *ctx) setStatus(rel, to, message string) error {
 	if err := claim.CheckHolder(c.root, rel); err != nil {
 		return fail("%v", err)
 	}
-	return c.commitIn(wt, rel, slug, to, message)
+	if err := c.commitIn(wt, rel, slug, to, message); err != nil {
+		return err
+	}
+	c.trackerCommit(rel, message)
+	return nil
 }
 
 // commitIn commits the spec status in the integration worktree, appends the event, then pushes.
@@ -266,17 +271,40 @@ func (c *ctx) cancel(rel, message string) error {
 			return err
 		}
 		if wt != "" {
-			return c.commitIn(wt, rel, slug, "cancelled", message)
+			if err := c.commitIn(wt, rel, slug, "cancelled", message); err != nil {
+				return err
+			}
+			c.trackerCommit(rel, message)
+			return nil
 		}
 		if err := spec.SetStatus(mainSpec, "cancelled"); err != nil {
 			return fail("%v", err)
 		}
-		if _, err := c.git(c.root, "add", "--", rel+"/spec.md"); err != nil {
+		if err := c.record(rel, "status-changed", map[string]any{"status": "cancelled"}); err != nil {
 			return err
 		}
-		if _, err := c.git(c.root, "commit", "-m", message, "--", rel+"/spec.md"); err != nil {
+		files, other := []string{rel + "/spec.md"}, false
+		if tracker.Enabled(c.root) {
+			board, file, err := tracker.TaskOf(c.root, rel)
+			if err != nil {
+				tracker.Warn(err)
+			} else if file != "" && board == c.root {
+				f, _ := filepath.Rel(c.root, file)
+				files = append(files, f)
+			} else {
+				other = file != ""
+			}
+		}
+		if _, err := c.git(c.root, append([]string{"add", "--"}, files...)...); err != nil {
 			return err
 		}
+		if _, err := c.git(c.root, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
+			return err
+		}
+		if other {
+			c.trackerCommit(rel, message)
+		}
+		return nil
 	} else if err := spec.SetStatus(mainSpec, "cancelled"); err != nil {
 		return fail("%v", err)
 	}

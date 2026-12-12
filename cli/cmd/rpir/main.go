@@ -18,7 +18,7 @@ import (
 
 var version = "dev"
 
-const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ... | claim take|release|list ... | tracker init | hook subagent-start|subagent-stop|post-tool-use"
+const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ... | claim take|release|list ... | tracker init|link|commit ... | hook subagent-start|subagent-stop|post-tool-use"
 
 type cliErr struct {
 	code int

@@ -276,6 +276,7 @@ EOT
 
 check_version .claude-plugin/plugin.json || fails=1
 for want in "0.6.9 1" "0.7.0 0" "0.7.1 0" "0.10.0 0"; do
+  # shellcheck disable=SC2086 # split "version expected" into $1 and $2
   set -- $want
   sed "s/\"version\": \"[0-9.]*\"/\"version\": \"$1\"/" .claude-plugin/plugin.json > "$tmp/plugin.json"
   out=$(sh tests/check-templates.sh --version "$tmp/plugin.json" 2>&1)

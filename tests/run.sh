@@ -24,6 +24,19 @@ else
   echo "skipping plan fixtures: $mpd not found"
 fi
 
+# The rpir CLI. CI installs Go; locally the step skips without it.
+go=${GO:-go}
+if command -v "$go" >/dev/null 2>&1; then
+  (cd cli && "$go" test -count=1 ./...)
+else
+  echo "skipping rpir CLI tests: $go not found"
+fi
+
+# run.test.sh runs this script itself, so a nested run skips it.
+if [ -z "${RPIR_RUN_NESTED:-}" ]; then
+  sh tests/run.test.sh
+fi
+
 # The mod: validate the plugin, then run its tests on a staged copy.
 # `claude plugin test <dir>` runs every *.test.ts(x) under <dir>,
 # gitignored spike plugins included, so the copy holds only the mod.

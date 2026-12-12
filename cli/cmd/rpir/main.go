@@ -15,7 +15,7 @@ import (
 
 var version = "dev"
 
-const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ..."
+const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ... | hook subagent-start|subagent-stop|post-tool-use"
 
 type cliErr struct {
 	code int
@@ -50,6 +50,14 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "hook" {
+		kind := ""
+		if len(args) > 1 {
+			kind = args[1]
+		}
+		cmdHook(kind, os.Stdin)
+		return nil
+	}
 	if len(args) == 0 {
 		return usage("no command")
 	}

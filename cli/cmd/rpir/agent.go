@@ -4,12 +4,29 @@ import (
 	"flag"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/events"
+	"github.com/kentra-io/kentra-rpir/cli/internal/hook"
 	rn "github.com/kentra-io/kentra-rpir/cli/internal/run"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
 )
 
 func (c *ctx) addAgent(change, slug, id, role string) error {
-	return c.update(change, func(s state.State) (events.Event, error) { return rn.AddAgent(s, slug, id, role) })
+	rel, err := c.change(change)
+	if err != nil {
+		return err
+	}
+	if _, err := c.load(rel); err != nil {
+		return err
+	}
+	return hook.Link(c.root, id, func(pending []events.Event) error {
+		_, err := state.Update(c.localDir(rel), func(s state.State) ([]events.Event, error) {
+			e, err := rn.AddAgent(s, slug, id, role)
+			if err != nil {
+				return nil, fail("%v", err)
+			}
+			return append([]events.Event{e}, pending...), nil
+		})
+		return err
+	})
 }
 
 func cmdAgent(c *ctx, args []string) error {

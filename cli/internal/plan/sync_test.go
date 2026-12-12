@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -124,5 +125,70 @@ func TestSyncRejectsDoneEdits(t *testing.T) {
 	}
 	if s := mustDerive(t, append(evs, add...)); s.Milestones["gamma"].Number != 5 {
 		t.Fatalf("number %d", s.Milestones["gamma"].Number)
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func planYAML(slugs ...string) string {
+	var b strings.Builder
+	b.WriteString("schemaVersion: 0.5.0\ndescription: |\n  An invented tool.\nmilestones:\n")
+	for i, s := range slugs {
+		deps := ""
+		if i > 0 {
+			deps = slugs[i-1]
+		}
+		fmt.Fprintf(&b, `  - number: %d
+    slug: %s
+    goal: Goal of %s
+    description: |
+      Why: %s.
+    deliverables: |
+      %s.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: "%s_test.go::Test"
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["%s/**"]
+    depends-on: [%s]
+`, i+1, s, s, s, s, s, s, deps)
+	}
+	return b.String()
+}
+
+func TestSyncReadsIntegrationPlan(t *testing.T) {
+	testtool.GitEnv(t)
+	testtool.Require(t, "git")
+	testtool.Require(t, "milestoned-plan-dag")
+	const change = "2026-12-01-foo"
+	work := filepath.Join(t.TempDir(), "work")
+	testtool.Git(t, filepath.Dir(work), "init", "-q", work)
+	writeFile(t, filepath.Join(work, ".gitignore"), "rpir/**/.local/\n.worktrees/\n")
+	writeFile(t, filepath.Join(work, "rpir/changes", change, "spec.md"),
+		"---\ntitle: foo\ntype: feature\nstatus: planned\ntier: standard\n---\n\nBody.\n")
+	writeFile(t, filepath.Join(work, "rpir/changes", change, "plan.yaml"), planYAML("alpha"))
+	testtool.Git(t, work, "add", "-A")
+	testtool.Git(t, work, "commit", "-m", "change")
+	testtool.Git(t, work, "worktree", "add", "-q", filepath.Join(work, ".worktrees/foo"), "-b", "rpir/foo")
+	writeFile(t, filepath.Join(work, ".worktrees/foo/rpir/changes", change, "plan.yaml"), planYAML("alpha", "beta"))
+
+	out, errOut, code := testtool.Run(t, work, "plan", "sync", change)
+	if code != 0 || out != "synced: 2 added, 0 updated, 0 dropped\n" {
+		t.Fatalf("exit %d, out %q, stderr %q", code, out, errOut)
+	}
+	out, _, _ = testtool.Run(t, work, "show", change, "--json")
+	if !strings.Contains(out, `"beta"`) {
+		t.Fatal("beta missing")
 	}
 }

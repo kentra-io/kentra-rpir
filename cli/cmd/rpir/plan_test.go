@@ -61,17 +61,3 @@ func showJSON(t *testing.T, dir string) state.State {
 	}
 	return s
 }
-
-func TestSyncReadsIntegrationPlan(t *testing.T) {
-	work := plannedRepo(t, planYAML(msSpec{"alpha", "", "a_test.go::TestA"}))
-	testtool.Git(t, work, "worktree", "add", "-q", filepath.Join(work, ".worktrees/foo"), "-b", "rpir/foo")
-	write(t, filepath.Join(work, ".worktrees/foo/rpir/changes", testChange, "plan.yaml"),
-		planYAML(msSpec{"alpha", "", "a_test.go::TestA"}, msSpec{"beta", "alpha", "b_test.go::TestB"}))
-
-	if out := mustRun(t, work, "plan", "sync", testChange); out != "synced: 2 added, 0 updated, 0 dropped\n" {
-		t.Fatalf("out %q", out)
-	}
-	if _, ok := showJSON(t, work).Milestones["beta"]; !ok {
-		t.Fatal("beta missing")
-	}
-}

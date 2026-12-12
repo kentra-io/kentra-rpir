@@ -3,6 +3,15 @@
   "hooks": {
     "SessionStart": [
       { "matcher": "startup|resume", "hooks": [ { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/nudge.sh\"" } ] }
+    ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "command -v rpir >/dev/null 2>&1 && rpir hook subagent-start || true" } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "command -v rpir >/dev/null 2>&1 && rpir hook subagent-stop || true" } ] }
+    ],
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "command -v rpir >/dev/null 2>&1 && rpir hook post-tool-use || true" } ] }
     ]
   }
 }

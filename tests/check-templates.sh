@@ -1,28 +1,21 @@
 #!/bin/sh
-# Pins the first line of the lead and verifier prompt templates. The milestone
-# graph mod (hooks/tracker.ts) maps Agent dispatches to milestones by
-# these lines, and hooks/test/tracker.test.ts holds them as constants:
-# the templates, the tracker, its test and this script change together.
+# Checks that hooks/hooks.json declares the rpir lifecycle hooks, guarded by
+# command -v rpir.
 # Also checks that the listed config keys exist in templates/config.yaml and
 # templates/user-config.yaml, and that the audit prompt holds its output slots.
 # Also checks that plugin.json's version is at least 0.7.0 (semver compare).
-# Usage: sh tests/check-templates.sh [template dir | --config <yaml file> | --user-config <yaml file> | --prompt <file> | --version <plugin.json>]
-#   no argument: checks skills/implement, the test file's constants, the
-#   config keys and the audit prompt's slots, fails while docs/retro-backlog.md
-#   exists, and self-tests that a changed
-#   template, a missing key or a missing slot fails. With a dir: checks only
-#   the two templates in it. With --config or --user-config: checks only the
-#   project or user keys against that file. With --prompt: checks only the
-#   slots in that file. With --version: checks only the version in that file.
+# Usage: sh tests/check-templates.sh [--hooks <hooks.json> | --config <yaml file> | --user-config <yaml file> | --prompt <file> | --version <plugin.json>]
+#   no argument: checks hooks/hooks.json, the config keys and the audit
+#   prompt's slots, fails while docs/retro-backlog.md exists, and self-tests
+#   that a missing or unguarded hook, a missing key or a missing slot fails.
+#   With --hooks: checks only the hooks in that file. With --config or
+#   --user-config: checks only the project or user keys against that file.
+#   With --prompt: checks only the slots in that file. With --version: checks
+#   only the version in that file.
 #   POSIX sh; run from anywhere.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-# shellcheck disable=SC2016 # the backticks are prompt text, not command substitution
-lead_line='You are leading milestone M{{number}} `{{slug}}` of the change "{{title}}".'
-# shellcheck disable=SC2016 # the backticks are prompt text, not command substitution
-verify_line='You are verifying milestone M{{number}} `{{slug}}` of the change "{{title}}".'
-test_file=hooks/test/tracker.test.ts
 config_file=templates/config.yaml
 user_config_file=templates/user-config.yaml
 prompt_file=skills/implement/audit-prompt.md
@@ -47,19 +40,22 @@ prompt_slots='{{worktree}}
 {{head}}
 {{auditFile}}'
 
-check_one() { # check_one <template file> <expected first line>
-  if [ "$(head -n 1 "$1")" = "$2" ]; then
-    echo "ok   - first line of $1"
-    return 0
-  fi
-  echo "FAIL - first line of $1 changed; update hooks/tracker.ts, $test_file and tests/check-templates.sh with it"
-  return 1
-}
+hook_pairs='SubagentStart subagent-start
+SubagentStop subagent-stop
+PostToolUse post-tool-use'
 
-check_dir() { # check_dir <dir>
+check_hooks() { # check_hooks <hooks.json>
   rc=0
-  check_one "$1/lead-prompt.md" "$lead_line" || rc=1
-  check_one "$1/verifier-prompt.md" "$verify_line" || rc=1
+  while read -r event kind; do
+    if grep -qF -- "\"$event\"" "$1" && grep -qF -- "command -v rpir >/dev/null 2>&1 && rpir hook $kind || true" "$1"; then
+      echo "ok   - hooks.json declares $event"
+    else
+      echo "FAIL - hooks.json does not declare $event guarded by command -v rpir"
+      rc=1
+    fi
+  done <<EOT
+$hook_pairs
+EOT
   return $rc
 }
 
@@ -136,8 +132,8 @@ if [ "${1:-}" = "--prompt" ]; then
   exit $?
 fi
 
-if [ $# -gt 0 ]; then
-  check_dir "$1"
+if [ "${1:-}" = "--hooks" ]; then
+  check_hooks "${2:?usage: check-templates.sh --hooks <hooks.json>}"
   exit $?
 fi
 
@@ -148,33 +144,33 @@ if [ -e docs/retro-backlog.md ]; then
 else
   echo "ok   - docs/retro-backlog.md is gone"
 fi
-check_dir skills/implement || fails=1
-for line in "$lead_line" "$verify_line"; do
-  if grep -qF -- "$line" "$test_file"; then
-    echo "ok   - $test_file holds: $line"
-  else
-    echo "FAIL - $test_file does not hold: $line"
-    fails=1
-  fi
-done
 
-# Self-test: a template whose first line changed fails, naming it. The
-# copies are built from the expected lines, so the self-test does not
-# depend on the real templates.
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rpir-templates.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-printf '%s\n' "$lead_line" > "$tmp/lead-prompt.md"
-{ echo 'You are verifying milestone M{{number}} of the change "{{title}}".'
-  tail -n +2 skills/implement/verifier-prompt.md; } > "$tmp/verifier-prompt.md"
-out=$(sh tests/check-templates.sh "$tmp" 2>&1)
-rc=$?
-if [ "$rc" -eq 1 ] && echo "$out" | grep -q 'FAIL - first line of .*verifier-prompt.md changed' \
-  && ! echo "$out" | grep -q 'FAIL - first line of .*lead-prompt.md'; then
-  echo "ok   - a changed template fails and is named"
+
+check_hooks hooks/hooks.json || fails=1
+if sh tests/check-templates.sh --hooks hooks/hooks.json >/dev/null 2>&1; then
+  echo "ok   - a full hooks.json copy passes"
 else
-  echo "FAIL - self-test: changed verifier template gave exit $rc: $out"
+  echo "FAIL - self-test: full hooks.json copy failed"
   fails=1
 fi
+while read -r event kind; do
+  grep -vF -- "rpir hook $kind" hooks/hooks.json > "$tmp/missing.json"
+  sed "s/command -v rpir >\/dev\/null 2>&1 && rpir hook $kind/rpir hook $kind/" hooks/hooks.json > "$tmp/unguarded.json"
+  for variant in missing unguarded; do
+    out=$(sh tests/check-templates.sh --hooks "$tmp/$variant.json" 2>&1)
+    rc=$?
+    if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "FAIL - hooks.json does not declare $event guarded"; then
+      echo "ok   - a hooks.json copy with $event $variant fails and names it"
+    else
+      echo "FAIL - self-test: hooks.json copy with $event $variant gave exit $rc: $out"
+      fails=1
+    fi
+  done
+done <<EOT
+$hook_pairs
+EOT
 
 # Self-test: a full copy passes; a copy without one key's line fails, naming it.
 self_test_config() { # self_test_config <mode flag> <yaml file> <keys> <label>

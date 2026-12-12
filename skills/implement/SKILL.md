@@ -85,9 +85,9 @@ worktree's absolute path instead.
        from that copy;
      - older: stop and tell the user to revise the plan with
        `/kentra-rpir:plan`, quoting what `validate` says to change.
-   - **`small`:** there is no `plan.yaml`. Build one milestone from the spec,
-     as "Small tier" below says, and confirm its contract with the user before
-     dispatching.
+   - **`small`:** there is no `plan.yaml` yet; step 8 writes it. Build one
+     milestone from the spec, as "Small tier" below says, and confirm its
+     contract with the user before dispatching.
 6. **Repositories and integration worktrees.** The repositories are the
    distinct cleaned `repo` values of the resolved plan; `<R>` is
    `<project root>/<repo>`. A plan without `repo` (every small-tier change) has
@@ -141,8 +141,9 @@ A small-tier change is one milestone built from the spec:
 - **rules:** those the spec names, else none.
 
 Show the user this contract in one message. Their confirmation stands in
-for an approved plan; step 8 writes it as `plan.yaml`, and from then on the
-change runs like a standard plan through `rpir plan sync`.
+for an approved plan. Step 8 writes these fields as a one-milestone
+`plan.yaml`, and the change then runs through `rpir plan sync` like a standard
+plan.
 
 ## 2. Schedule and dispatch leads
 

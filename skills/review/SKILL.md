@@ -79,7 +79,9 @@ Gather the args:
   the report marks blocked or dropped: it has no merge commit, so no
   `diffRange`.
   - **`standard` tier:** every milestone in `plan.yaml`.
-  - **`small` tier:** there is no `plan.yaml`, and one milestone, number `1`.
+  - **`small` tier:** implement wrote a one-milestone `plan.yaml` on the
+    integration branch; read it like the standard tier. Only a change implemented
+    before kentra-rpir 0.8.0 has none: then there is one milestone, number `1`.
     Its slug is the change folder's name without its `YYYY-MM-DD-` date.
     Its `paths` are the files `git diff --name-only <merge>^1..<merge>`
     lists. Its check is the repo's standard check, from `AGENTS.md`,
@@ -134,10 +136,10 @@ code belongs to (its Repositories row):
   integration head, with the user's request as `guidance`, numbered and named after the
   milestone whose code it changes. Then the lead's hand-backs, a fresh
   verifier and the merge: steps 2 to 5 of
-  `${CLAUDE_PLUGIN_ROOT}/skills/implement/SKILL.md`. At the `small` tier,
-  build the milestone's fields as "Small tier" there says. The implement
-  state file is gone by now: keep agent ids and hand-back times in your
-  log, and write no state file.
+  `${CLAUDE_PLUGIN_ROOT}/skills/implement/SKILL.md`, leaving out their `rpir`
+  calls (the fix milestone is not in the plan). At the `small` tier,
+  build the milestone's fields as "Small tier" there says. Keep agent ids and
+  hand-back times in your own log.
 
 Run the check after each fix: the plan's, or at the `small` tier the repo's
 standard check.
@@ -204,7 +206,7 @@ Merging the pull requests is the user's call. Once each is merged, remove that
 repository's integration worktree:
 `git -C <R> worktree remove <R>/<worktreesDir>/<slug>`.
 
-The stage is done when the code review is done and the spec says `status: done`. Then end with one line:
+The stage is done when the code review is done and `rpir show <change>` reports `done`. Then end with one line:
 
 `Change done: <change folder>/spec-retro.md (<short sha>). Next: merge <PR url or branch>, then git -C <R> worktree remove <R>/<worktreesDir>/<slug>`
 (for each repository, `<R>` from the Repositories table).

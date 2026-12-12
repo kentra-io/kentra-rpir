@@ -121,7 +121,7 @@ applies the findings it judges worth applying and records each decision in
 ## Watching an implement run
 
 While `/kentra-rpir:implement` runs, a side pane draws the plan as a
-graph. A small-tier change, which has no plan file, shows as one
+graph. A small-tier change has a one-milestone plan, so it shows as one
 milestone.
 
 - **One box per milestone**, in dependency order, with lanes in a

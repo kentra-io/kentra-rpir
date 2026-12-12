@@ -108,8 +108,8 @@ runs in the background from the first premise on.
     `schemaVersion: 0.5.0` in it and in `<reviewed>`'s copy, the same shape;
     older, bring it to 0.5.0 as `validate` says (step 7's rules) and send it
     through the review (step 8) again.
-  - Otherwise resume at the step its state shows:
-    Route by the `status` that `rpir show <change> --json` reports:
+  - Otherwise resume at the step for the `status` that
+    `rpir show <change> --json` reports:
     - `draft`: step 2;
     - `agreed`: step 7 at the standard tier with no `plan.yaml` yet; step 9
       when `<reviewed>` already holds copies of the documents; otherwise

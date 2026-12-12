@@ -748,11 +748,12 @@ project root, which is among the repositories when it is a git repository.
 1. **Start.** Run `scripts/stage-start.sh` with `--change <change> --stage
    implement`. Find the change. Stop on a `full` or `light` spec. At the standard
    tier, validate and resolve `plan.yaml`. At the small tier, build the one
-   milestone (below) and confirm its contract with the user. List the other
+   milestone (below), confirm its contract with the user and write it as a
+   one-milestone `plan.yaml` in the integration worktree. List the other
    unfinished implementations with `rpir list`. Create an integration worktree in
    each repository and record it with `rpir repo add`, run
-   `rpir change status <change> implementing` (main's spec stays `planned`), and
-   run each repository's check once for a green baseline.
+   `rpir change status <change> implementing` (main's spec stays `planned`; at the
+   small tier it commits the `plan.yaml` with the status), and run each repository's check once for a green baseline.
 2. **Sync, then dispatch leads.** Run `rpir plan sync` before every scheduling
    pass. A milestone whose contract changed is sent the new contract with
    SendMessage and its lead re-linked with `rpir agent add ... --role lead`; a
@@ -912,12 +913,15 @@ are on the branch.
 
 ### Small tier
 
-A small-tier change has no `plan.yaml`. The orchestrator builds one milestone from
-the spec: number 1, the change's slug, the spec's title as goal, the files the
+Planning writes no `plan.yaml` for a small-tier change. The orchestrator builds
+one milestone from the spec: number 1, the change's slug, the spec's title as goal, the files the
 Layout names as deliverables and paths, the repo's standard check, and one
 criterion per numbered requirement. The user confirms that contract, which stands
-in for an approved plan, and it is recorded in the log. It then runs like
-any milestone: a lead, its implementers and a verifier.
+in for an approved plan. The orchestrator writes it as a one-milestone `plan.yaml`
+(`schemaVersion: 0.5.0`) in the integration worktree, and
+`rpir change status <change> implementing` commits it on the integration branch
+with the status. The change then runs like a standard plan through
+`rpir plan sync`: a lead, its implementers and a verifier.
 
 ### What the orchestrator decides, and what goes to the user
 

@@ -1,0 +1,36 @@
+schemaVersion: 0.5.0
+description: |
+  Builds a tiny tool. The check is `go test ./...`.
+milestones:
+  - number: 1
+    slug: alpha
+    goal: Alpha exists
+    description: |
+      Why: first.
+    deliverables: |
+      a.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: a_test.go::TestA
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["a/**"]
+    depends-on: []
+  - number: 2
+    slug: beta
+    goal: Beta exists
+    description: |
+      Why: second.
+    deliverables: |
+      b.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: b_test.go::TestB
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["b/**"]
+    depends-on: [alpha]

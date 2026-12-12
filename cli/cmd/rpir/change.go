@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kentra-io/kentra-rpir/cli/internal/claim"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
@@ -137,6 +138,9 @@ func (c *ctx) setStatus(rel, to, message string) error {
 	if message == "" {
 		message = fmt.Sprintf("status: %s: %s", s.Title, to)
 	}
+	if err := claim.CheckHolder(c.root, rel); err != nil {
+		return fail("%v", err)
+	}
 	return c.commitIn(wt, rel, slug, to, message)
 }
 
@@ -249,6 +253,9 @@ func (c *ctx) cancel(rel, message string) error {
 	}
 	mainSpec := filepath.Join(c.root, rel, "spec.md")
 	if !project.Untracked(c.root) {
+		if err := claim.CheckHolder(c.root, rel); err != nil {
+			return fail("%v", err)
+		}
 		slug := project.Slug(rel)
 		wt, err := c.integrationWorktree(rel, slug)
 		if err != nil {

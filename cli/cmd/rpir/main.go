@@ -15,7 +15,7 @@ import (
 
 var version = "dev"
 
-const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change>"
+const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ..."
 
 type cliErr struct {
 	code int
@@ -68,6 +68,14 @@ func run(args []string) error {
 		fn = cmdList
 	case "state":
 		fn = cmdState
+	case "plan":
+		fn = cmdPlan
+	case "repo":
+		fn = cmdRepo
+	case "milestone":
+		fn = cmdMilestone
+	case "agent":
+		fn = cmdAgent
 	default:
 		return usage("unknown command %q", cmd)
 	}

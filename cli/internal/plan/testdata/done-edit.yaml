@@ -1,0 +1,68 @@
+schemaVersion: 0.5.0
+description: |
+  Builds a tiny tool. The check is `go test ./...`.
+milestones:
+  - number: 1
+    slug: alpha
+    goal: Alpha exists
+    description: |
+      Why: first.
+    deliverables: |
+      a.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: a_test.go::TestA
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["a/**"]
+    depends-on: []
+  - number: 2
+    slug: beta
+    goal: Beta changed
+    description: |
+      Why: second.
+    deliverables: |
+      b.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: b_test.go::TestB
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["b/**"]
+    depends-on: [alpha]
+  - number: 3
+    slug: epsilon
+    goal: Eps exists
+    description: |
+      Why: second.
+    deliverables: |
+      b.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: b_test.go::TestE
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["e/**"]
+    depends-on: [alpha]
+  - number: 4
+    slug: gamma
+    goal: Gamma exists
+    description: |
+      Why: third.
+    deliverables: |
+      g.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: g_test.go::TestG
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["g/**"]
+    depends-on: [beta, epsilon]

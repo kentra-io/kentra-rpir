@@ -8,3 +8,4 @@ nudge:
 audit:
   skill: ""         # default audit skill, e.g. ponytail:ponytail-audit; empty for none
   args: ""          # may use {{worktree}}, {{base}} and {{head}}, filled per repository
+claimLabel: ""      # machine label for change claims, e.g. factory-1; never a hostname or username

@@ -72,12 +72,20 @@ runs in the background from the first premise on.
 
 ### 1. Set up
 
-- **Stage start.** Run
-  `sh "${CLAUDE_PLUGIN_ROOT}/scripts/stage-start.sh" "<project root>"`. On exit 3,
-  stop and relay its line. On `user-config: missing`, follow the instructions
-  it prints (the user's questions, in one message) before going on. Remember
-  its `mode:` line: on `mode: untracked`, skip every commit of the change
-  folder and say so in one line.
+- **Stage start.** A new change runs
+  `sh "${CLAUDE_PLUGIN_ROOT}/scripts/stage-start.sh" "<project root>"`. For an
+  existing change, find it first (the next but one bullet), then add
+  `--change <change> --stage plan`; when `rpir show <change> --json` reports
+  `status` `implementing` (the amend case below), use `--stage amend`.
+  - On exit 3, stop, relay its lines and follow any instructions it prints.
+  - On `user-config: missing`, follow the instructions it prints (the user's
+    questions, in one message) before going on.
+  - Remember its `mode:` line: on `mode: untracked`, skip every commit of the
+    change folder and say so in one line.
+  - Remember whether it printed `claim: taken`. At the end of the stage, run
+    `rpir claim release <change>` only then; a `held` claim (an amend under a
+    claim this machine holds) releases nothing. A stage the user stops
+    releases its claim the same way.
 - **First use in this project** (stage-start printed `config: new`): ask these
   three questions in one message, then write `rpir/config.yaml` from the
   template with the answers, keeping the `project:` line stage-start wrote.
@@ -100,14 +108,23 @@ runs in the background from the first premise on.
     `schemaVersion: 0.5.0` in it and in `<reviewed>`'s copy, the same shape;
     older, bring it to 0.5.0 as `validate` says (step 7's rules) and send it
     through the review (step 8) again.
-  - Otherwise resume at the step its state shows:
+  - Otherwise resume at the step for the `status` that
+    `rpir show <change> --json` reports:
     - `draft`: step 2;
     - `agreed`: step 7 at the standard tier with no `plan.yaml` yet; step 9
       when `<reviewed>` already holds copies of the documents; otherwise
       step 8;
-    - `planned`: step 9.
+    - `planned`: step 9;
+    - `implementing`: Amend during implement.
 - **A new change:** `rpir/changes/<today>-<slug>/`, the slug 2–4 kebab-case
-  words. Copy the spec template into it as `spec.md`, with `status: draft`.
+  words. Copy the spec template into it as `spec.md` (its front matter says
+  `status: draft`), then run `rpir change create <change>`. From here `rpir`
+  is the only writer of the change's log, `state.json` and the spec's status
+  line; this skill changes the status through `rpir change status`.
+- **Epic:** when the user names the change's epic, run
+  `rpir change epic <change> <repo>#<epic folder>`, `<repo>` being the path
+  from the project root to the epic's repository (`.` for this one). Run it
+  as soon as the epic is known, before approval.
 - **Register this session:**
   `mkdir -p <change>/.local && echo "${CLAUDE_SESSION_ID} plan" >> <change>/.local/sessions`
 - **Tracker:** `github`: link the issue the user names, or create one with
@@ -207,7 +224,7 @@ by section, and adjust as they react.
 ### 6. Agree the spec
 
 When the user says the spec is right, make sure Open questions is empty and
-no call is still marked `(hands-off)`, and set `status: agreed`. Research may still be running; its outcomes reach the
+no call is still marked `(hands-off)`, and run `rpir change status <change> agreed`. Research may still be running; its outcomes reach the
 spec through step 4 and the review.
 
 **Small tier:** go to step 8 and review the spec alone.
@@ -363,7 +380,8 @@ The user approves the plan; at the small tier, the reviewed spec. Then:
    unreviewed, add `unreviewed: <edit>, approved by the user <date>` to the
    spec's `<!-- writer-gaps -->` block. This step runs whether or not the
    change folder is tracked.
-2. Set the spec's `status: planned`.
+2. Run `rpir change status <change> planned`; it writes main's spec and the
+   log, and step 4's commit carries them.
 3. Write the planning log:
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/planning-log.sh" --project "$(git rev-parse --show-toplevel)" --change "<change folder>" --out "<change folder>/planning-log.jsonl"`.
    On exit 3, tell the user which sessions' transcripts are missing, and
@@ -376,13 +394,35 @@ The user approves the plan; at the small tier, the reviewed spec. Then:
    when this session created or changed them. In untracked mode the script
    prints that it skipped the commit.
 
-A later revision of an approved change goes through step 9 and commits the
-same way, with the message `plan: amend <title>`.
+A later revision of an approved change goes through step 9 and, before
+implement starts, commits in main the same way, with the message
+`plan: amend <title>`.
 
-The stage is done when the change folder is committed and the spec says
-`status: planned`. End with one line:
+The stage is done when the change folder is committed, `rpir show <change>`
+reports `planned`, and the claim is released (only when this stage took it).
+End with one line:
 
 `Planned: <change folder> (<short sha>). Next: /kentra-rpir:implement.`
+
+### Amend during implement
+
+Once the change is `implementing`, spec and plan edits happen on the
+integration branch in its worktree (`<worktreesDir>/<slug>/<change>`), never
+in main. Implement keeps running while you amend.
+
+1. Edit the spec or plan there. A plan edit gets
+   `milestoned-plan-dag validate`. After a spec edit, update the plan so
+   every changed requirement is covered by a milestone that is not done.
+2. Dispatch the diff review of step 9 in the background for any edit.
+3. Commit the change folder alone in the integration worktree as
+   `plan: amend <title>`, and push when there is a remote. The running
+   orchestrator picks the amendment up at its next `rpir plan sync`.
+
+The amend is done when the change folder is committed on the integration
+branch (and pushed when there is a remote) and the claim is released (only
+when this stage took it; a `held` claim releases nothing). End with one line:
+
+`Amended: <change folder> (<short sha>) on rpir/<slug>; the orchestrator picks it up at its next plan sync.`
 
 ## Red flags
 
@@ -391,7 +431,7 @@ The stage is done when the change folder is committed and the spec says
 | "This premise is obviously true" | Then a direct read or its job settles it quickly. Check it; never assume it. |
 | "A normal premise deserves a spike" | A docs check. The user can ask for more. |
 | "I'll read the whole report to be sure" | The Conclusion carries the verdict and what it rests on. |
-| "The user seems happy, I'll mark it agreed" | Only the user's explicit agreement sets `status: agreed`. |
+| "The user seems happy, so the spec is agreed" | Only the user's explicit agreement leads to `rpir change status <change> agreed`. |
 | "I'll show the lead how, with a code sketch" | The milestone says what and why. The lead reads the repo and decides how. |
 | "Ten milestones keep each one small" | A milestone is a deliverable a reviewer could merge on its own. Most changes need 3–8. |
 | "`check: go test ./internal/foo/...`" | Use the repo's standard check. A narrowed check hides regressions. |

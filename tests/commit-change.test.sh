@@ -165,6 +165,11 @@ if command -v go >/dev/null 2>&1; then
   (cd "$here/cli" && go build -o "$root/bin/rpir" ./cmd/rpir)
   sibfix="$root/sibfix"
   mkfix "$sibfix" "../sib#TASK-1"
+  mkdir -p "$sibfix/sib/rpir/changes/2026-10-01-ep" "$sibfix/sib/backlog/milestones"
+  printf -- '---\ntitle: Demo epic\ntype: epic\nstatus: planned\nissue: .#m-1\n---\n' > "$sibfix/sib/rpir/changes/2026-10-01-ep/spec.md"
+  printf -- '---\nid: m-1\ntitle: Demo epic\n---\n' > "$sibfix/sib/backlog/milestones/m-1 - demo-epic.md"
+  git -C "$sibfix/sib" add -A && git -C "$sibfix/sib" commit -q -m epic
+  printf -- '---\ntitle: Demo\nstatus: planned\nepic: ../sib#2026-10-01-ep\nissue: ../sib#TASK-1\n---\n' > "$sibfix/repo/rpir/changes/2026-10-11-demo/spec.md"
   echo "task" > "$sibfix/sib/backlog/tasks/task-1 - Demo.md"
   echo "changed" >> "$sibfix/sib/other.txt"
   before_repo=$(commits "$sibfix/repo")
@@ -182,6 +187,8 @@ if command -v go >/dev/null 2>&1; then
     test "$(git -C "$sibfix/sib" show --name-only --pretty=format: HEAD | sed '/^$/d')" = "backlog/tasks/task-1 - Demo.md"
   check "Backlog.md task committed in its repository: the other file stays modified" \
     test "$(git -C "$sibfix/sib" status --porcelain)" = " M other.txt"
+  check "Backlog.md task committed in its repository: the committed epic spec and milestone are untouched" \
+    test "$(git -C "$sibfix/sib" show --name-only --pretty=format: HEAD | grep -c -e epic -e milestones)" -eq 0
 elif [ -n "${RPIR_REQUIRE_TOOLS:-}" ]; then
   check "Backlog.md task committed in its repository: go is installed" false
 else

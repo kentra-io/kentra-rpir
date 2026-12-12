@@ -454,3 +454,104 @@ func TestCancelFailedCommitExits1(t *testing.T) {
 		t.Fatalf("retry commit holds %v, want %v", got, want)
 	}
 }
+
+func TestCancelCommitsNewEpicMilestone(t *testing.T) {
+	const epic, change = "2026-12-01-epic", "2026-12-02-work"
+	epicSpec, changeSpec := "rpir/changes/"+epic+"/spec.md", "rpir/changes/"+change+"/spec.md"
+	setup := func(t *testing.T, name string) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), name)
+		testtool.Git(t, filepath.Dir(dir), "init", "-q", dir)
+		write(t, filepath.Join(dir, ".gitignore"), "rpir/**/.local/\n")
+		write(t, filepath.Join(dir, "rpir/config.yaml"), "track: true\ntracker: backlog\n")
+		return dir
+	}
+	epicBody := "---\ntitle: Big epic\ntype: epic\nstatus: draft\ntier: standard\nissue:\n---\n"
+	changeBody := func(ref string) string {
+		return "---\ntitle: Work\ntype: feature\nstatus: planned\ntier: standard\nepic: " + ref + "\nissue:\n---\n\nBody.\n"
+	}
+	milestoneIn := func(t *testing.T, dir string) string {
+		t.Helper()
+		m, _ := filepath.Glob(filepath.Join(dir, "backlog/milestones/m-* - *.md"))
+		if len(m) != 1 {
+			t.Fatalf("milestone files: %v", m)
+		}
+		rel, _ := filepath.Rel(dir, m[0])
+		return rel
+	}
+
+	t.Run("same repository", func(t *testing.T) {
+		testtool.Require(t, "backlog")
+		testtool.GitEnv(t)
+		work := setup(t, "work")
+		mustRun(t, work, "tracker", "init")
+		write(t, filepath.Join(work, epicSpec), epicBody)
+		write(t, filepath.Join(work, changeSpec), changeBody(".#"+epic))
+		commitAll(t, work, "board")
+		mustRun(t, work, "change", "create", change)
+		task, milestone := taskFileOf(t, work, change), milestoneIn(t, work)
+
+		n := commitCount(t, work, "main")
+		mustRun(t, work, "change", "cancel", change)
+		if got := commitCount(t, work, "main"); got != n+1 {
+			t.Fatalf("want %d commits on main, got %d", n+1, got)
+		}
+		got := strings.Split(testtool.Git(t, work, "show", "--name-only", "--format=", "main"), "\n")
+		slices.Sort(got)
+		if want := []string{changeSpec, epicSpec, milestone, task}; !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+			t.Fatalf("cancel commit holds %v, want %v", got, want)
+		}
+		if got := testtool.Git(t, work, "show", "main:"+epicSpec); !strings.Contains(got, "issue: .#m-") {
+			t.Fatalf("committed epic spec:\n%s", got)
+		}
+		if got := testtool.Git(t, work, "status", "--porcelain"); got != "" {
+			t.Fatalf("dirty: %q", got)
+		}
+	})
+
+	t.Run("sibling repository", func(t *testing.T) {
+		testtool.Require(t, "backlog")
+		testtool.GitEnv(t)
+		sib := setup(t, "sib")
+		work := filepath.Join(filepath.Dir(sib), "work")
+		testtool.Git(t, filepath.Dir(work), "init", "-q", work)
+		write(t, filepath.Join(work, ".gitignore"), "rpir/**/.local/\n")
+		write(t, filepath.Join(work, "rpir/config.yaml"), "track: true\ntracker: backlog\n")
+		mustRun(t, sib, "tracker", "init")
+		write(t, filepath.Join(sib, epicSpec), epicBody)
+		commitAll(t, sib, "board")
+		write(t, filepath.Join(work, changeSpec), changeBody("../sib#"+epic))
+		commitAll(t, work, "change")
+		mustRun(t, work, "change", "create", change)
+		tasks, _ := filepath.Glob(filepath.Join(sib, "backlog/tasks/*.md"))
+		if len(tasks) != 1 {
+			t.Fatalf("task files: %v", tasks)
+		}
+		task, _ := filepath.Rel(sib, tasks[0])
+		milestone := milestoneIn(t, sib)
+
+		n, nw := commitCount(t, sib, "main"), commitCount(t, work, "main")
+		mustRun(t, work, "change", "cancel", change)
+		if got := commitCount(t, sib, "main"); got != n+1 {
+			t.Fatalf("want %d commits in the sibling, got %d", n+1, got)
+		}
+		got := strings.Split(testtool.Git(t, sib, "show", "--name-only", "--format=", "main"), "\n")
+		if want := []string{epicSpec, milestone, task}; !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+			t.Fatalf("sibling commit holds %v, want %v", got, want)
+		}
+		if got := testtool.Git(t, sib, "show", "main:"+epicSpec); !strings.Contains(got, "issue: .#m-") {
+			t.Fatalf("committed epic spec:\n%s", got)
+		}
+		if got := commitCount(t, work, "main"); got != nw+1 {
+			t.Fatalf("want %d commits in the change repository, got %d", nw+1, got)
+		}
+		if got := testtool.Git(t, work, "show", "--name-only", "--format=", "main"); got != changeSpec {
+			t.Fatalf("change commit holds %q", got)
+		}
+		for _, d := range []string{sib, work} {
+			if got := testtool.Git(t, d, "status", "--porcelain"); got != "" {
+				t.Fatalf("%s dirty: %q", d, got)
+			}
+		}
+	})
+}

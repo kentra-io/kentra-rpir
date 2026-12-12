@@ -48,12 +48,16 @@ whole process.
 /plugin marketplace add kentra-io/kentra-agentic-plugins
 /plugin install kentra-rpir@kentra-agentic-plugins
 brew install kentra-io/tap/milestoned-plan-dag
+brew install kentra-io/tap/rpir
 ```
 
 Needs `milestoned-plan-dag` 0.5.0 or later (`brew upgrade
 kentra-io/tap/milestoned-plan-dag`) and `jq` 1.6 or later. `node` 18 or later is
 optional: without it the findings are not recorded, and the nudge and the
 `improve` skills do nothing.
+
+The stages need `rpir` on PATH, at the same version as the plugin (`brew upgrade
+kentra-io/tap/rpir`).
 
 Optional: [`adr-sourced-constitution`](https://github.com/kentra-io/adr-sourced-constitution)
 for a project constitution that the plan stage and its reviewer read.

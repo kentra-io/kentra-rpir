@@ -179,6 +179,7 @@ same way.
 Then end with one line:
 
 - first run, not merged: `Change done: <change folder>/spec-retro.md (<short sha>)[ · retro failed: <reason>]. Next: merge <PR url or branch>, then /kentra-rpir:complete.`
+- a `done` change still not merged: `Cleaned up milestone worktrees; <branch> is not merged yet. Next: merge <PR url or branch>, then /kentra-rpir:complete.`
 - merged: `Change done and cleaned up.`
 
 ## Red flags

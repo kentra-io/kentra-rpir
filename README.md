@@ -1,13 +1,14 @@
 # kentra-rpir
 
 A Claude Code plugin that runs one change (a feature, a bug or a chore) from
-idea to merged code, in three stages:
+idea to merged code, in four stages:
 
 | Stage | Skill | You | It writes |
 |---|---|---|---|
 | **plan** | `/kentra-rpir:plan` | answer questions, agree the spec, approve the plan | `spec.md`, `plan.yaml`, research reports |
-| **implement** | `/kentra-rpir:implement` | settle what the orchestrator asks, check the `human:` criteria | code, `impl-report.md` |
-| **review** | `/kentra-rpir:review` | review the code | `spec-retro.md`, findings in the registries |
+| **implement** | `/kentra-rpir:implement`, ending in self-review | settle what the orchestrator asks, check the `human:` criteria | code, `impl-report.md` with the self-review findings |
+| **review** | `/kentra-rpir:review` | review the code | your corrections as `R` findings in `impl-report.md` |
+| **complete** | `/kentra-rpir:complete` | merge, then run it again | `spec-retro.md`, findings in the registries |
 
 `/kentra-rpir:research` runs the research pool on its own, outside a change.
 `/kentra-rpir:improve` and `/kentra-rpir:improve-plugin` turn the findings that
@@ -79,11 +80,13 @@ stages stop on it and do not migrate it.
    folder, the first of the commits `rpir` makes at stage boundaries.
 2. `/kentra-rpir:implement` builds it on an integration branch in
    `.worktrees/<slug>/`, pushes it, and opens a pull request when the remote is GitHub and gh is
-   authenticated.
-3. `/kentra-rpir:review` presents the change for your code review while the retro
-   runs, then applies the findings of the audit, when one is configured. The
-   retro records its findings in the registries and review shows one line.
-4. `/kentra-rpir:improve` ranks the findings recorded in the project, proposes
+   authenticated. It runs self-review on the result and ends ready for review.
+3. `/kentra-rpir:review` is your code review: it presents the change and the
+   self-review findings, fixes what you ask for and records each correction.
+4. `/kentra-rpir:complete` marks the change done, runs the retro, which records
+   its findings in the registries, and removes the milestone worktrees. Run it
+   again after merging to remove the integration branch.
+5. `/kentra-rpir:improve` ranks the findings recorded in the project, proposes
    the top five, and carries out the ones you accept.
    `/kentra-rpir:improve-plugin` does the same for kentra-rpir itself.
 
@@ -113,10 +116,11 @@ default audit skill (default none), and this machine's label for change claims
 describes the keys.
 
 **Audit.** Set `audit: { skill: ponytail:ponytail-audit, args: "" }` in
-`rpir/config.yaml` or the user config, and `/kentra-rpir:implement` launches that
-skill in the background on each repository when it finishes. `/kentra-rpir:review`
-applies the findings it judges worth applying and records each decision in
-`<change>/audit/<repo>.md`.
+`rpir/config.yaml` or the user config, and self-review runs that skill on each
+repository when `/kentra-rpir:implement` finishes: it is the default entry of
+`selfReview.reviewers`. List more reviewers, each `{ skill | agent, args }`, under
+`selfReview.reviewers` in `rpir/config.yaml`. Self-review fixes or declines
+each finding and records it in `impl-report.md`.
 
 ## Watching an implement run
 

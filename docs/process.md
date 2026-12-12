@@ -6,13 +6,14 @@ chore) from idea to merged code, for a solo founder. It is RPI
 that composition, not an industry standard: "RPI" was coined by HumanLayer, and
 Microsoft's HVE Core adds Review under the same acronym.
 
-A change runs through three stages, each a skill run in the main session:
+A change runs through four stages, each a skill run in the main session:
 
 | Stage | Skill | Writes |
 |---|---|---|
 | [plan](#stage-1-plan) | `kentra-rpir:plan` | `spec.md`, and at the standard tier `plan.yaml` |
-| [implement](#stage-2-implement) | `kentra-rpir:implement` | the code, on an integration branch, and `impl-report.md` |
-| [review](#stage-3-review) | `kentra-rpir:review` | `spec-retro.md`, and findings in the [registries](#improvements) |
+| [implement](#stage-2-implement) | `kentra-rpir:implement`, which ends in [self-review](#self-review) (`kentra-rpir:self-review`) | the code, on an integration branch, `impl-report.md` and its self-review findings |
+| [review](#stage-3-review) | `kentra-rpir:review` | the user's corrections, as `R<n>` rows in `impl-report.md` |
+| [complete](#stage-4-complete) | `kentra-rpir:complete` | `status: done`, `spec-retro.md`, and findings in the [registries](#improvements) |
 
 Research runs beside them as a [session pool](#research-pool), through the
 `kentra-rpir:research` skill. Two more skills, `kentra-rpir:improve` and
@@ -117,7 +118,6 @@ rpir/
       spec-retro.md
       research/
         <slug>.md                    # one report per research job
-      audit/<repo>.md                # audit findings and their decisions
       .local/                        # machine-local state (gitignored)
         sessions                     # "<session id> <stage>" per line
         reviewed/                    # last reviewed copies of spec and plan, and the review's planning log
@@ -125,7 +125,6 @@ rpir/
         events.jsonl                 # the append-only event log, written by rpir
         state.json                   # derived from the log by rpir; read by the pane
         activity.json                # each agent's last tool and time, written by rpir
-        audit.<repo>.running         # present while that repository's audit runs
         spikes/<slug>/               # a spike's experiment files
 .worktrees/                          # implement worktrees (gitignored)
 ```
@@ -273,7 +272,10 @@ implement:
   branchPrefix: rpir/
   openPullRequest: true             # only when the remote is GitHub and gh is authenticated
   push: true                        # false: the stages commit locally and push only when the user asks
-audit:                              # see "The audit"; wins over the user config's audit
+selfReview:
+  reviewers:                        # each { skill: <name> } or { agent: <subagent type> }, plus args; run on every repository after implement; the project's list wins over this default
+    - { skill: "{{audit.skill}}", args: "{{audit.args}}" }   # the audit below (or the user config's); skipped while audit.skill is empty
+audit:                              # see "The audit"; the default self-review reviewer; wins over the user config's audit
   skill: ""                         # e.g. ponytail:ponytail-audit; empty for none
   args: ""                          # may use {{worktree}}, {{base}} and {{head}}, filled per repository
 ```
@@ -285,6 +287,11 @@ audit:                              # see "The audit"; wins over the user config
   the model the implement or review session should run on. The skill says so before
   starting when the session runs on another model.
 - `roles.retro`, `prepass` and `reader` are the `spec-retro` workflow's agents.
+- `selfReview.reviewers` lists the reviewers [self-review](#self-review) runs on
+  every repository. A reviewer is an entry, `{ skill | agent, args }`: a skill
+  run by a general-purpose subagent, or an agent type. The default entry runs
+  [the audit](#the-audit), so a project with no `audit.skill` has no reviewer;
+  a project that lists its own reviewers replaces the default list.
 - The Backlog.md tracker is described in [docs/tracker.md](tracker.md).
 - The research folder is always `rpir/research/` and its index
   `rpir/research/index.jsonl`; they are not configurable.
@@ -740,8 +747,9 @@ project root, which is among the repositories when it is a git repository.
 - A milestone's worktree branches from the integration branch **after** every
   milestone it depends on has been merged into it. That head is the milestone's
   `base`.
-- Milestone worktrees are removed after their branch is merged. The integration
-  worktree stays until review is done.
+- Milestone worktrees are removed after their branch is merged, or at once by
+  `complete`'s first run. The integration worktree stays until `complete`
+  removes it after the merge.
 
 ### The orchestrator loop
 
@@ -787,14 +795,9 @@ project root, which is among the repositories when it is a git repository.
 6. **Finish.** Show the user every pending `human:` criterion, in the integration
    worktree, and record each answer; a rejected one is fixed by a fresh lead in a
    new milestone worktree, verified and integrated first. Then write
-   `impl-report.md`, run `rpir change step <change> report` and
-   `rpir change status <change> in-review`, which commits the change folder,
-   push the integration branch
-   when `implement.push` is set (otherwise tell the user it is ready to push),
-   open a pull request when it is pushed, `implement.openPullRequest` is set, the
-   remote is GitHub and `gh` is authenticated (each per repository), launch the
-   [audit](#the-audit) when one is configured, and release the claim last, when
-   stage-start printed `claim: taken`.
+   `impl-report.md`, run `rpir change step <change> report` and invoke
+   [self-review](#self-review), which ends the stage: it sets `in-review`,
+   pushes, opens the pull requests and releases the claim.
 
 The skill holds the detail of each call.
 
@@ -945,6 +948,27 @@ mode there is no commit: the report records each adjustment as a diff against
 `<change>/.local/reviewed/plan.yaml`. Anything
 that would change `spec.md` goes to the user.
 
+### Self-review
+
+**Skill:** `kentra-rpir:self-review` · invoked by implement after `impl-report.md`
+is written, or by the user to resume it
+
+Self-review is the last part of implementing: the user's review starts from a
+branch that already took one round of critique. The change stays `implementing`
+and has no column of its own; its `rpir change step` is `self-review`.
+
+1. **Reviewers.** Each reviewer of `selfReview.reviewers` runs once per
+   repository, in the foreground, on the integration worktree, from
+   `skills/self-review/reviewer-prompt.md`. It hands back findings, or
+   `not run: <reason>`.
+2. **Settle.** The orchestrator numbers the findings `S1`, `S2`, … and settles
+   every one without asking the user: a fix (small ones itself, larger ones as
+   a milestone with a fresh lead, a verifier and a merge), or a decline with a
+   reason. A user instruction about a finding overrides the judgement.
+3. **Record and hand over.** The rows go under `## Self-review` in
+   `impl-report.md`. Only then does self-review run `rpir change status
+   <change> in-review`, push, open the pull requests and release the claim.
+
 ### `impl-report.md`
 
 Per milestone: the outcome, lead rounds, implementers, verify rounds (fresh and
@@ -958,35 +982,60 @@ that spans several repositories the milestones form one table per repository, an
 a merge order says which pull request merges first. Each lead's final CONCERNS and
 OBSERVED lines are copied verbatim. The retro checks every claim in it against the transcripts.
 
+Two tables hold the findings, **Self-review** (written by self-review) and
+**Review** (written by review). A row is a finding: id (`S<n>` or `R<n>`),
+source (the reviewer, or `user`), severity, location (`<repo>:<path>[:<line>]`),
+text, and resolution: `fixed <sha>` or `declined: <reason>`. The retro reads
+them as its main input.
+
 ## Stage 3: review
 
-**Skill:** `kentra-rpir:review` · main session, plus the `spec-retro` workflow
+**Skill:** `kentra-rpir:review` · main session (`roles.review-orchestrator`, Opus)
 
-Review has two halves, and the user does the first.
+Review is the user's interactive code review. The skill presents the change:
+the pull request or branch (one diff per repository), a line per milestone, the
+self-review findings and their resolutions, the verifier findings and concerns,
+plan adjustments, blocked milestones, and anything in `impl-report.md` that
+needs a decision. A small correction the session makes itself; anything bigger
+is built like a milestone, with a fresh lead, a verifier and a merge.
 
-1. **Process retro.** The skill launches the `kentra-rpir:spec-retro` workflow in
-   the background first, with the change's sessions from `sessions.sh list`, the
-   planning log, the research folder and index, each merged milestone's diff range
-   in its own repository, and what the registry step needs (the project id, the
-   plugin version, `plugin.record`).
-2. **Code review.** Meanwhile the skill presents the change: the pull request or
-   branch (one diff per repository), a line per milestone, the verifier findings
-   and concerns, plan adjustments, blocked milestones, and anything in
-   `impl-report.md` that needs a decision. A small fix the session makes itself;
-   anything bigger is built like a milestone, with a fresh lead, a verifier and a
-   merge.
-3. **Audit.** When implement launched an [audit](#the-audit), the session waits for
-   it, judges every finding and applies the worthwhile ones without asking.
-4. **Retro line.** When the workflow finishes, the skill shows one line: findings
-   recorded per scope, and any class that recurred after its fix shipped. It does
-   not walk through actions or file issues; the user decides what to change later,
-   with `improve` and `improve-plugin`.
-5. When the code review is done, the skill runs `rpir change status <change> done`, which
-   commits the change folder (including `audit/`), and commits `rpir/improvements/`;
-   in untracked mode it commits nothing.
+Each correction becomes an `R<n>` row under `## Review` in `impl-report.md`,
+with its resolution. The rows stay uncommitted for `complete`. Review changes
+no status and runs no retro and no audit; the change stays `in-review`.
 
 The review session runs on `roles.review-orchestrator.model` (default Opus) and
 tells the user before starting when it does not.
+
+## Stage 4: complete
+
+**Skill:** `kentra-rpir:complete` · main session, plus the `spec-retro` workflow
+
+Complete closes a change in review: `done`, the retro, and the cleanup.
+
+1. **Done.** `rpir change status <change> done` commits the change folder,
+   including review's rows, as `complete: <title>` on the integration branch
+   and pushes it. Main's spec stays `planned` until the user merges. `done`
+   stands whatever the retro's outcome.
+2. **Retro.** The skill launches the `kentra-rpir:spec-retro` workflow in the
+   background, with the change's sessions from `sessions.sh list`, the planning
+   log, the research folder and index, each merged milestone's diff range in
+   its own repository, and what the registry step needs (the project id, the
+   plugin version, `plugin.record`). When it finishes, the skill shows one
+   line: findings recorded per scope, and any class that recurred after its
+   fix shipped. It does not walk through actions or file issues; the user
+   decides what to change later, with `improve` and `improve-plugin`. The
+   report and `rpir/improvements/` are committed as `retro: <title>` on the
+   integration branch, or on main once the branch is merged. A failed retro
+   leaves the change `done` and commits nothing.
+3. **Cleanup.** The first run removes every milestone worktree and branch. The
+   integration worktree, its branch and `origin/rpir/<slug>` go once the
+   branch is merged (`git branch --merged`, or `gh pr view --json state`
+   reporting `MERGED` for a squash merge); until then the skill tells the user
+   to merge and run complete again.
+
+Complete on a `done` change only cleans up; any other status is refused. It
+takes the change's claim at start and releases it after the retro's commit or
+failure. In untracked mode nothing is committed.
 
 ### The `spec-retro` workflow
 
@@ -1145,38 +1194,31 @@ config. Without node the hook prints nothing and never fails the session.
 
 ## The audit
 
-An optional skill, named in config, runs on each repository's result while the user
-reads the code. `audit: { skill: <skill name>, args: <text> }` goes in
-`rpir/config.yaml`, which wins, or in the user config; unset means no audit. `args`
-may use `{{worktree}}`, `{{base}}` and `{{head}}`, filled per repository.
+An optional skill, named in config, and the default [self-review](#self-review)
+reviewer. `audit: { skill: <skill name>, args: <text> }` goes in
+`rpir/config.yaml`, which wins, or in the user config; unset means no audit.
+`args` may use `{{worktree}}`, `{{base}}` and `{{head}}`, filled per repository.
 
-- **Launch.** The last step of implement, after `impl-report.md` is written, starts
-  one background subagent per repository (from `skills/implement/audit-prompt.md`).
-  Each runs the skill on its integration worktree and writes the skill's findings to
-  `<change>/audit/<repo>.md`, keeping `<change>/.local/audit.<repo>.running` while
-  it runs. `<repo>` is the project id for a single-repository change; otherwise the
-  cleaned `repo` path with leading `../` dropped and `/` replaced by `-`; when two repositories map to one name, `-2`, `-3` are appended in plan order. A subagent
-  that cannot invoke the skill (for example, because the skill disables model
-  invocation) writes that reason as the file's content.
-- **Apply.** Review waits until no `.running` marker is left, then judges every
-  finding against the spec and the code and decides without asking the user. A
-  small fix it makes itself; a larger one goes through a fresh lead and verifier,
-  as a user-requested fix does. Each finding's decision (`applied`, or `skipped:
-  <reason>`) and size are appended to its audit file under `## Decisions`, and
-  review shows one summary line. A user instruction about a finding overrides the
-  judgement.
+Self-review launches it, one subagent per repository, from
+`skills/self-review/reviewer-prompt.md`, and the subagent hands its findings
+back as rows. Self-review settles them. `<repo>` in a reviewer's description is
+the project id for a single-repository change; otherwise the cleaned `repo`
+path with leading `../` dropped and `/` replaced by `-`; when two repositories
+map to one name, `-2`, `-3` are appended in plan order. A subagent that cannot
+invoke the skill (for example, because the skill disables model invocation)
+hands back `not run: <reason>`.
 
 ## Session records
 
 The planning stage keeps one trimmed, redacted log of its sessions in the change
-folder; the implement and review stages keep nothing in git, because the retro
-reads those transcripts where Claude Code already keeps them.
+folder; the implement, review and complete stages keep nothing in git, because the
+retro reads those transcripts where Claude Code already keeps them.
 
 ### Finding sessions
 
 Each stage skill writes `<session id> <stage>` to
-`<change folder>/.local/sessions` when it starts; stages are `plan`, `implement` and
-`review`. `scripts/sessions.sh` is the one place that parses the sessions files and finds
+`<change folder>/.local/sessions` when it starts; stages are `plan`, `implement`,
+`review` and `complete`. `scripts/sessions.sh` is the one place that parses the sessions files and finds
 transcripts: `sessions.sh list` lists every session registered to a change, with
 its stage(s) and transcript path; `sessions.sh transcript` resolves a session id to
 its transcript under Claude Code's project directory, falling back to a search when
@@ -1214,8 +1256,10 @@ ended. The [README](../README.md#watching-an-implement-run) describes it.
 skills/
   plan/       SKILL.md  reviewer-prompt.md
   research/   SKILL.md
-  implement/  SKILL.md  lead-prompt.md  verifier-prompt.md  audit-prompt.md
+  implement/  SKILL.md  lead-prompt.md  verifier-prompt.md
+  self-review/  SKILL.md  reviewer-prompt.md
   review/     SKILL.md
+  complete/   SKILL.md
   improve/    SKILL.md
   improve-plugin/  SKILL.md
 agents/

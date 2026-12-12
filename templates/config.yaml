@@ -1,6 +1,6 @@
 # kentra-rpir project configuration. Missing keys take these defaults.
 track: true                         # false: gitignores all of rpir/
-tracker: none                       # none | github | jira
+tracker: none                       # none | github | jira | backlog
 constitution: false                 # true: the plan stage and its reviewer read constitution/constitution.md
 spec:
   questionBatch: 5                  # max questions asked in one message

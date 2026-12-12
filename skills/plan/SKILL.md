@@ -89,7 +89,7 @@ runs in the background from the first premise on.
 - **First use in this project** (stage-start printed `config: new`): ask these
   three questions in one message, then write `rpir/config.yaml` from the
   template with the answers, keeping the `project:` line stage-start wrote.
-  - Which issue tracker: none, GitHub or Jira?
+  - Which issue tracker: none, GitHub, Jira or Backlog.md (`backlog`)?
   - Should the plan stage and its reviewer read
     `constitution/constitution.md`? Recommend yes when that file exists.
   - Should `rpir/` be committed to git (`track`, default yes)?
@@ -129,7 +129,12 @@ runs in the background from the first premise on.
   `mkdir -p <change>/.local && echo "${CLAUDE_SESSION_ID} plan" >> <change>/.local/sessions`
 - **Tracker:** `github`: link the issue the user names, or create one with
   `gh issue create`; `jira`: link the key the user gives. Put the link in the
-  frontmatter `issue:`.
+  frontmatter `issue:`; `backlog`: when the board's repository (the epic's,
+  else this one) has no `backlog/config.yml`, run `rpir tracker init` there.
+  When the user, or the factory's project lead, names an existing task, run
+  `rpir tracker link <change> <repo>#<task id>` before `rpir change create`;
+  otherwise `rpir change create` makes the task. See
+  [docs/tracker.md](../../docs/tracker.md).
 - **Explore:** read what the change touches — the README, the constitution
   when enabled, the code in the area, `git log --oneline -20` — enough to
   ask good questions.

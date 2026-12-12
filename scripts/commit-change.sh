@@ -11,11 +11,18 @@
 #    anything, warns and exits 1 before staging anything.
 # 2. If <change folder>/.local/ is non-empty and not gitignored, warns and
 #    exits 1 before staging anything.
-# 3. Runs `git add -- <change folder> <extra paths>`, capturing stderr. If
+# 3. With `tracker: backlog` in rpir/config.yaml and `status: planned` in the
+#    change's spec, reads the spec's `issue:` (<repo>#<task id>). For `.#<id>`
+#    the task file backlog/tasks/<id> - *.md joins the extra paths, so one
+#    commit holds the change folder and the task file. For another repository
+#    step 5 commits the task file there.
+# 4. Runs `git add -- <change folder> <extra paths>`, capturing stderr. If
 #    stderr contains "embedded git repository", resets the same paths, warns
-#    and exits 1.
-# 4. Runs `git commit -m <message> -- <change folder> <extra paths>` and
-#    exits with git's status.
+#    and exits 1. Then runs `git commit -m <message> -- <change folder>
+#    <extra paths>`.
+# 5. When step 4's commit succeeded and the task is in another repository, runs
+#    `rpir tracker commit <change folder> <message>`; a failure only warns.
+#    Exits with the commit's status.
 set -u
 
 change="${1:-}"
@@ -54,6 +61,24 @@ if [ -d "$change/.local" ] && [ -n "$(ls -A "$change/.local" 2>/dev/null)" ]; th
   fi
 fi
 
+# The plan commit carries the Backlog.md task: in this repository's commit when
+# the task is on this board, else committed on the other board after it.
+other_board=""
+cfg=rpir/config.yaml
+if [ -f "$cfg" ] && [ -f "$change/spec.md" ] &&
+  [ "$(sed -n 's/^tracker:[[:space:]]*\([a-z]*\).*/\1/p' "$cfg" | head -n 1)" = backlog ] &&
+  [ "$(sed -n 's/^status:[[:space:]]*\([a-z-]*\).*/\1/p' "$change/spec.md" | head -n 1)" = planned ]; then
+  issue=$(sed -n 's/^issue:[[:space:]]*//p' "$change/spec.md" | head -n 1 | tr -d "\"'")
+  case "$issue" in
+    .#?*)
+      id=$(printf '%s' "${issue#*#}" | tr '[:upper:]' '[:lower:]')
+      task=$(find backlog/tasks -maxdepth 1 -type f -iname "$id - *.md" 2>/dev/null | head -n 1)
+      [ -n "$task" ] && set -- "$@" "$task"
+      ;;
+    ?*#?*) other_board=1 ;;
+  esac
+fi
+
 errout=$(mktemp "${TMPDIR:-/tmp}/kentra-rpir-commit.XXXXXX")
 trap 'rm -f "$errout"' EXIT
 
@@ -70,4 +95,9 @@ fi
 [ -s "$errout" ] && cat "$errout" >&2
 
 git commit -m "$message" -- "$change" "$@"
-exit $?
+rc=$?
+if [ "$rc" -eq 0 ] && [ -n "$other_board" ]; then
+  rpir tracker commit "$change" "$message" ||
+    echo "kentra-rpir: the Backlog.md task was not committed; run: rpir tracker commit $change '<message>'" >&2
+fi
+exit "$rc"

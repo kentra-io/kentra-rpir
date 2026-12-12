@@ -152,16 +152,22 @@ committed, and neither are milestone statuses or the statuses `draft` and
 
 | Boundary | Where | What |
 |---|---|---|
-| Plan approved | main, through `scripts/commit-change.sh` | spec, plan, research; the Backlog.md task is created |
-| Implement starts | integration branch | spec `status: implementing` |
-| In review (end of implement and self-review) | integration branch | status, `impl-report.md`, self-review findings |
+| Plan approved | main, through `scripts/commit-change.sh` | spec, plan, research; the Backlog.md task file when its board is this repository, else committed on its own board |
+| Implement starts | integration branch | spec `status: implementing`; task file on its board's main |
+| In review (end of implement and self-review) | integration branch | status, `impl-report.md`, self-review findings; task file on its board's main |
 | Plan amended | integration branch | spec and plan |
-| `complete` | integration branch | `status: done`, review findings |
+| `complete` | integration branch | `status: done`, review findings; task file on its board's main |
 | Retro finished | integration branch, or main once merged | retro report |
-| `cancel` | the integration branch if it exists, else main | `status: cancelled` |
+| `cancel` | the integration branch if it exists, else main | `status: cancelled`; task file on its board's main |
 
 Main's spec stays `planned` until the user merges the integration branch
 squashed. In untracked mode nothing is committed.
+
+With `tracker: backlog`, the task file reaches its commit through
+`rpir change status`, `rpir change cancel` and `scripts/commit-change.sh`; no
+skill calls `rpir tracker commit`. The task file is committed only on its
+board's main checkout, never on an integration branch, and live state stays
+uncommitted on the running machine ([docs/tracker.md](tracker.md)).
 
 `rpir` is the only writer of the log, `state.json` and the spec's `status:`
 line, and it commits only at these boundaries.
@@ -244,7 +250,7 @@ these:
 ```yaml
 project: <directory name>           # stable project id; written by stage-start, never changed by a rename
 track: true                         # † false: gitignores all of rpir/
-tracker: none                       # † none | github | jira
+tracker: none                       # † none | github | jira | backlog
 constitution: false                 # † true: the plan stage and its reviewer read constitution/constitution.md
 spec:
   questionBatch: 5                  # max questions asked in one message

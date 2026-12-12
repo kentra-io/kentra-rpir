@@ -13,6 +13,7 @@ const specRetroArgs = {
   template: '/plugin/templates/spec-retro.md',
   sessions: [{ id: 's1', stage: 'plan', path: '/p/s1.jsonl' }, { id: 's2', stage: 'implement', path: '/p/s2.jsonl' }],
   planningLog: '/p/c/planning-log.jsonl',
+  findings: '| S1 | ponytail:ponytail-audit | medium | .:src/a.go:3 | unused helper | fixed abc1234 |\n| R1 | user | high | .:src/b.go:9 | wrong default | fixed def5678 |',
   research: { dir: '/p/c/research', index: '/p/rpir/research/index.jsonl' },
   milestones: [{ number: 1, slug: 'core', paths: ['src/core/**'], diffRange: 'a..b' }, { number: 2, slug: 'cli', paths: ['src/cli/**'], diffRange: 'b..c' }],
   roles, versions: { plugin: '0.6.0' },
@@ -89,7 +90,8 @@ export const fixtures = {
         'reconcile prompt carries the pre-pass lead rounds': (_, c) => { const p = prompt(c, 'reconcile'); return p.includes('"leadRounds":2') && p.includes('"leadRounds":1') && p.includes('"verifyResumes":1') },
         'writer targets the out path': (_, c) => prompt(c, 'write').includes('/p/c/spec-retro.md'),
         'models follow roles': (_, c) => c.agents.find(a => a.label === 'read:cli').model === 'sonnet' && c.agents.find(a => a.label === 'synthesis').model === 'opus',
-        'no prompt mentions self-review': (_, c) => c.agents.every(a => !a.prompt.includes('self-review')),
+        'no prompt mentions self-review.js': (_, c) => c.agents.every(a => !a.prompt.includes('self-review.js')),
+        'spec-retro reads the findings': (_, c) => { const p = prompt(c, 'synthesis'); return p.includes('Self-review and Review findings') && p.includes('/p/c/impl-report.md') && p.includes('S1') && p.includes('R1') && c.agents.filter(a => a.label.startsWith('read:')).every(a => a.prompt.includes('Self-review and Review findings') && a.prompt.includes('S1')) },
       },
     },
     'per-repo diffRange': {

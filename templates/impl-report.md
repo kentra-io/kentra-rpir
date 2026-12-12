@@ -61,3 +61,20 @@ against `<change>/.local/reviewed/plan.yaml`.
 
 | Milestones | Files | Resolution |
 |---|---|---|
+
+## Self-review
+
+Written by the self-review stage: one row per finding of each reviewer, with
+how it was settled. A self-review that ran no reviewer holds the single line
+`No reviewer ran: <reason>.`
+
+| id | source | severity | location | text | resolution |
+|---|---|---|---|---|---|
+| S1 | <reviewer skill or agent> | high · medium · low | <repo>:<path>:<line> | <finding> | fixed <sha> · declined: <reason> |
+
+## Review
+
+Written by the review stage: one row per correction the user asks for.
+
+| id | source | severity | location | text | resolution |
+|---|---|---|---|---|---|

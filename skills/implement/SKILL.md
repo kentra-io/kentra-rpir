@@ -32,8 +32,7 @@ read the code.
   `${CLAUDE_PLUGIN_ROOT}/templates/config.yaml`);
 - change folders are `rpir/changes/<YYYY-MM-DD-slug>/`;
 - the dispatch prompts are `${CLAUDE_SKILL_DIR}/lead-prompt.md` and
-  `${CLAUDE_SKILL_DIR}/verifier-prompt.md`; the audit prompt is
-  `${CLAUDE_SKILL_DIR}/audit-prompt.md`;
+  `${CLAUDE_SKILL_DIR}/verifier-prompt.md`;
 - the report template is `${CLAUDE_PLUGIN_ROOT}/templates/impl-report.md`;
 - the change's state is kept by `rpir` (see "State").
 
@@ -385,52 +384,14 @@ When every milestone is merged, or blocked and settled with the user:
    including FAILs, concerns and the leads' decisions. Copy each lead's final
    CONCERNS and OBSERVED lines verbatim. The retro checks
    every claim in it against the transcripts.
-3. Run `rpir change step <change> report`, then
-   `rpir change status <change> in-review`, which commits the change folder
-   with the report and pushes when there is a remote. Implement never reports
-   the change complete.
-4. For each other repository, when `implement.push` is true, push:
-   `git -C <I> push -u origin <branchPrefix><slug>` from its integration
-   worktree `<I>`. Otherwise tell the user the branches are ready to push, and
-   push only when they ask.
-5. For each repository whose branch is pushed, when `implement.openPullRequest`
-   is true, its remote is GitHub, and `gh auth status` succeeds: open a pull
-   request whose body links the spec, the plan and `impl-report.md`. With
-   several repositories, the body also links the other pull requests and
-   states the report's merge order.
-6. **Audit.** The audit config is `audit` in `rpir/config.yaml`, else in the
-   user config `${XDG_CONFIG_HOME:-~/.config}/kentra-rpir/config.yaml`; the
-   project key wins. An empty or missing `audit.skill` means no audit: skip
-   this step. Otherwise launch one audit per `repos` entry whose `base`
-   differs from its `head`:
-   - Its name `<repo>` is the project id (`project:` in `rpir/config.yaml`)
-     for `.` or for a change with a single repository; otherwise the cleaned
-     `repo` path (`./a` and `a/` are `a`) with leading `../` segments dropped and `/` replaced by `-`. When
-     two repositories map to one name, append `-2`, `-3` in plan order (the
-     order in which the repositories first appear in plan.yaml's milestones).
-   - Fill `audit.args`' `{{worktree}}`, `{{base}}` and `{{head}}` with that
-     repository's integration worktree, base and head, then fill
-     `audit-prompt.md`'s slots. `auditFile` is `<change>/audit/<repo>.md` in
-     the change folder holding `impl-report.md` (absolute). `marker` is
-     `<main root>/<change>/.local/audit.<repo>.running` (absolute; `.local/`
-     lives in the main checkout).
-   - `touch` every marker before dispatching any audit.
-   - Dispatch every audit in one message: Agent tool,
-     `run_in_background: true`, `subagent_type: general-purpose`,
-     `model: opus`, `description: audit <repo>`, prompt = the filled template.
-   - Leave the audit files uncommitted: review commits them with the change
-     folder.
-7. **Release the claim, the last step.** When stage-start printed
-   `claim: taken`, run `rpir claim release <change>`. A stage the user stops
-   releases its claim the same way.
+3. Run `rpir change step <change> report`. Implement never reports the change
+   complete.
+4. Invoke the `kentra-rpir:self-review` skill with the Skill tool for this
+   change, in this session. It settles the review findings, sets the change
+   `in-review`, pushes, opens pull requests and releases implement's claim.
 
-The stage is done when the integration branch has `impl-report.md`, pushed
-when `implement.push` is true, and `rpir show` reports `in-review`. Leave
-the integration worktree in place. Then end with one line:
-
-`Implemented on <branch> in <worktreesDir>/<slug>: <change folder>/impl-report.md[, <PR url>]. Next: /kentra-rpir:review.`
-(with several repositories, name each repository's branch and worktree.)
-When audits launched, add `Audit running: <names>.`
+The stage is done when self-review ends and `rpir show` reports `in-review`.
+Self-review prints the closing line. Leave the integration worktree in place.
 
 ## Red flags
 
@@ -448,5 +409,5 @@ When audits launched, add `Audit running: <names>.`
 | "I'll just edit the state or the spec's status myself" | `rpir` is the only writer of the log, `state.json` and the spec's `status:` line. |
 | "The spec is slightly wrong; I'll fix it in the plan" | Anything that changes the spec goes to the user. |
 | "I'll leave the FAIL out of the report" | The retro reads the transcripts. Report it. |
-| "I'll wait for the audit before ending" | It runs in the background; review waits for its markers. |
+| "The report is written, so the stage is done" | The stage ends when self-review ends: invoke it, and leave `in-review`, pushes, pull requests and the claim to it. |
 | "The prompt is long; I'll send just the path to its file" | The agent learns its worktree only from the prompt: it starts with the template's first line and `Work only in` paragraph; the path follows them. |

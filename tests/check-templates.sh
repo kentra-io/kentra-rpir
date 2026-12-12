@@ -2,10 +2,11 @@
 # Checks that hooks/hooks.json declares the rpir lifecycle hooks, guarded by
 # command -v rpir.
 # Also checks that the listed config keys exist in templates/config.yaml and
-# templates/user-config.yaml, and that the audit prompt holds its output slots.
+# templates/user-config.yaml, that the selfReview section holds the audit default,
+# and that the self-review reviewer prompt holds its slots.
 # Also checks that plugin.json's version is at least 0.7.0 (semver compare).
 # Usage: sh tests/check-templates.sh [--hooks <hooks.json> | --config <yaml file> | --user-config <yaml file> | --prompt <file> | --version <plugin.json>]
-#   no argument: checks hooks/hooks.json, the config keys and the audit
+#   no argument: checks hooks/hooks.json, the config keys and the reviewer
 #   prompt's slots, fails while docs/retro-backlog.md exists, and self-tests
 #   that a missing or unguarded hook, a missing key or a missing slot fails.
 #   With --hooks: checks only the hooks in that file. With --config or
@@ -18,7 +19,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 config_file=templates/config.yaml
 user_config_file=templates/user-config.yaml
-prompt_file=skills/implement/audit-prompt.md
+prompt_file=skills/self-review/reviewer-prompt.md
 
 # One dotted key per line; append a line to add a key.
 config_keys='research.standalone
@@ -29,6 +30,7 @@ roles.lead
 roles.review-orchestrator
 implement.maxParallel
 implement.cacheWindowMinutes
+selfReview.reviewers
 audit.skill
 audit.args'
 
@@ -38,7 +40,10 @@ audit.args'
 prompt_slots='{{worktree}}
 {{base}}
 {{head}}
-{{auditFile}}'
+{{repo}}
+{{title}}
+{{source}}
+{{args}}'
 
 hook_pairs='SubagentStart subagent-start
 SubagentStop subagent-stop
@@ -82,6 +87,15 @@ EOT
   return $rc
 }
 
+check_audit_default() { # check_audit_default <yaml file>
+  if awk '/^[^ \t#]/ { in_section = ($0 ~ /^selfReview:/) } in_section && index($0, "skill: \"{{audit.skill}}\"") { found = 1 } END { exit !found }' "$1"; then
+    echo "ok   - selfReview.reviewers defaults to the audit"
+    return 0
+  fi
+  echo "FAIL - selfReview.reviewers has no audit default in $1"
+  return 1
+}
+
 check_prompt() { # check_prompt <file>
   rc=0
   while IFS= read -r slot; do
@@ -119,7 +133,9 @@ fi
 
 if [ "${1:-}" = "--config" ]; then
   check_config "${2:?usage: check-templates.sh --config <yaml file>}" "$config_keys"
-  exit $?
+  rc=$?
+  check_audit_default "$2" || rc=1
+  exit $rc
 fi
 
 if [ "${1:-}" = "--user-config" ]; then
@@ -201,6 +217,16 @@ $3
 EOT
 }
 self_test_config --config "$config_file" "$config_keys" config
+check_audit_default "$config_file" || fails=1
+grep -vF -- 'skill: "{{audit.skill}}"' "$config_file" > "$tmp/no-default.yaml"
+out=$(sh tests/check-templates.sh --config "$tmp/no-default.yaml" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "FAIL - selfReview.reviewers has no audit default"; then
+  echo "ok   - a config copy without the audit default fails and names it"
+else
+  echo "FAIL - self-test: config copy without the audit default gave exit $rc: $out"
+  fails=1
+fi
 self_test_config --user-config "$user_config_file" "$user_config_keys" user-config
 
 check_prompt "$prompt_file" || fails=1

@@ -27,7 +27,7 @@ var steps = []string{"milestones", "report", "self-review"}
 
 func cmdChange(c *ctx, args []string) error {
 	if len(args) == 0 {
-		return usage("want: change create|status|step|cancel")
+		return usage("want: change create|status|step|cancel|epic")
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("change "+sub, flag.ContinueOnError)
@@ -36,7 +36,7 @@ func cmdChange(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"create": 1, "status": 2, "step": 2, "cancel": 1}[sub]
+	want := map[string]int{"create": 1, "status": 2, "step": 2, "cancel": 1, "epic": 2}[sub]
 	if want == 0 {
 		return usage("unknown change command %q", sub)
 	}
@@ -48,6 +48,8 @@ func cmdChange(c *ctx, args []string) error {
 		return err
 	}
 	switch sub {
+	case "epic":
+		return c.linkEpic(rel, pos[1])
 	case "create":
 		return c.create(rel)
 	case "status":
@@ -165,21 +167,8 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
 // integrationWorktree returns the worktree on rpir/<slug>, adding one when the branch exists; "" when none can be had.
 func (c *ctx) integrationWorktree(rel, slug string, remote bool) (string, error) {
 	branch := "rpir/" + slug
-	list, err := c.git(c.root, "worktree", "list", "--porcelain")
-	if err != nil {
-		return "", err
-	}
-	for _, rec := range strings.Split(list, "\n\n") {
-		path, onBranch := "", false
-		for _, l := range strings.Split(rec, "\n") {
-			if p, ok := strings.CutPrefix(l, "worktree "); ok {
-				path = p
-			}
-			onBranch = onBranch || l == "branch refs/heads/"+branch
-		}
-		if onBranch {
-			return path, nil
-		}
+	if path, err := c.existingWorktree(slug); path != "" || err != nil {
+		return path, err
 	}
 	wt := filepath.Join(c.root, ".worktrees", slug)
 	var add []string
@@ -203,6 +192,27 @@ func (c *ctx) integrationWorktree(rel, slug string, remote bool) (string, error)
 		return "", err
 	}
 	return wt, nil
+}
+
+// existingWorktree returns the worktree already on rpir/<slug>; "" when there is none.
+func (c *ctx) existingWorktree(slug string) (string, error) {
+	list, err := c.git(c.root, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	for _, rec := range strings.Split(list, "\n\n") {
+		path, onBranch := "", false
+		for _, l := range strings.Split(rec, "\n") {
+			if p, ok := strings.CutPrefix(l, "worktree "); ok {
+				path = p
+			}
+			onBranch = onBranch || l == "branch refs/heads/rpir/"+slug
+		}
+		if onBranch {
+			return path, nil
+		}
+	}
+	return "", nil
 }
 
 func (c *ctx) excludeWorktrees() error {

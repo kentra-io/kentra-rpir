@@ -17,6 +17,8 @@ type listed struct {
 	Type       string         `json:"type"`
 	Status     string         `json:"status"`
 	Milestones map[string]int `json:"milestones"`
+	Epic       string         `json:"epic,omitempty"`
+	Changes    []epicChange   `json:"changes,omitempty"`
 }
 
 func cmdList(c *ctx, args []string) error {
@@ -53,7 +55,11 @@ func cmdList(c *ctx, args []string) error {
 		for _, m := range s.Milestones {
 			ms[m.Status]++
 		}
-		items = append(items, listed{rel, s.Title, str(fm, "type"), s.Status, ms})
+		it := listed{Change: rel, Title: s.Title, Type: str(fm, "type"), Status: s.Status, Milestones: ms, Epic: str(fm, "epic")}
+		if it.Type == "epic" {
+			it.Changes = epicChanges(c.root, fm)
+		}
+		items = append(items, it)
 	}
 	if *asJSON {
 		out, err := json.MarshalIndent(map[string]any{"changes": items}, "", "  ")
@@ -63,7 +69,14 @@ func cmdList(c *ctx, args []string) error {
 		fmt.Println(string(out))
 	} else {
 		for _, it := range items {
-			fmt.Printf("%s  %s  milestones %d/%d\n", filepath.Base(it.Change), it.Status, it.Milestones["done"], it.Milestones["total"])
+			fmt.Printf("%s  %s  milestones %d/%d", filepath.Base(it.Change), it.Status, it.Milestones["done"], it.Milestones["total"])
+			if it.Epic != "" {
+				fmt.Printf("  epic %s", it.Epic)
+			}
+			fmt.Println()
+			for _, ch := range it.Changes {
+				fmt.Printf("  %s  %s\n", ch.Ref, ch.Status)
+			}
 		}
 	}
 	if failed {

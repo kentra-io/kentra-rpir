@@ -187,3 +187,41 @@ func TestWorksFromAWorktree(t *testing.T) {
 		t.Fatal(".local created in the worktree")
 	}
 }
+
+func TestChangeEpicLinksBoth(t *testing.T) {
+	gitSetup(t)
+	base := t.TempDir()
+	a, b := filepath.Join(base, "a"), filepath.Join(base, "b")
+	for _, d := range []string{a, b} {
+		testtool.Git(t, base, "init", "-q", d)
+		write(t, filepath.Join(d, ".gitignore"), "rpir/**/.local/\n")
+	}
+	writeEpic(t, a, "2026-12-01-epic")
+	commitAll(t, a, "epic")
+	writeSpec(t, b, "2026-12-02-work", "planned")
+	commitAll(t, b, "work")
+	before := testtool.Git(t, a, "rev-list", "--count", "HEAD")
+
+	mustRun(t, b, "change", "epic", "2026-12-02-work", "../a#2026-12-01-epic")
+	mustRun(t, b, "change", "epic", "2026-12-02-work", "../a#2026-12-01-epic")
+
+	if got := read(t, filepath.Join(b, "rpir/changes/2026-12-02-work/spec.md")); !strings.Contains(got, "epic: ../a#2026-12-01-epic") {
+		t.Fatalf("change spec:\n%s", got)
+	}
+	epic := read(t, filepath.Join(a, "rpir/changes/2026-12-01-epic/spec.md"))
+	if strings.Count(epic, "../b#2026-12-02-work") != 1 || !strings.Contains(epic, "changes: [../b#2026-12-02-work]") {
+		t.Fatalf("epic spec:\n%s", epic)
+	}
+	if got := testtool.Git(t, a, "rev-list", "--count", "HEAD"); got != "2" || before != "1" {
+		t.Fatalf("commits %s -> %s", before, got)
+	}
+	if got := testtool.Git(t, a, "show", "--name-only", "--format=", "HEAD"); got != "rpir/changes/2026-12-01-epic/spec.md" {
+		t.Fatalf("commit touched %q", got)
+	}
+	if got := testtool.Git(t, a, "status", "--porcelain"); got != "" {
+		t.Fatalf("a is dirty: %q", got)
+	}
+	if _, _, code := testtool.Run(t, b, "change", "epic", "2026-12-02-work", "nohash"); code != 2 {
+		t.Fatalf("malformed ref: exit %d", code)
+	}
+}

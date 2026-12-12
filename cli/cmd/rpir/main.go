@@ -15,7 +15,7 @@ import (
 
 var version = "dev"
 
-const usageLine = "usage: rpir [--version] change create|status|step|cancel ... | show <change> [--json] | list [--json] | state rebuild <change>"
+const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change>"
 
 type cliErr struct {
 	code int

@@ -1,5 +1,5 @@
 #!/bin/sh
-# stage-start.sh — every kentra-rpir stage (plan, implement, review, research)
+# stage-start.sh — every kentra-rpir stage (plan, implement, self-review, review, complete, research)
 # runs this first. POSIX sh.
 #
 #   stage-start.sh <project root> [--change <change> --stage <stage>]

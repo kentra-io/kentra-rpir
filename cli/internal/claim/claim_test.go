@@ -122,7 +122,7 @@ func TestClaimRace(t *testing.T) {
 		if !strings.Contains(out[1-win].errOut, winner) {
 			t.Fatalf("round %d: loser stderr %q does not name %s", round, out[1-win].errOut, winner)
 		}
-		[]clone{a, b}[win].must(t, "claim", "release", change)
+		[]clone{a, b}[1-win].must(t, "claim", "release", change, "--force")
 		if r := refs(t, bare); r != "" {
 			t.Fatalf("round %d: ref left: %s", round, r)
 		}
@@ -172,6 +172,12 @@ func TestHolderRetakes(t *testing.T) {
 	if _, _, code := b.run(t, "claim", "take", change, "--stage", "review"); code != 1 {
 		t.Fatalf("B retake exit %d", code)
 	}
+	other := testtool.Git(t, bare, "rev-parse", "main")
+	testtool.Git(t, bare, "update-ref", "refs/rpir/claims/"+change, other)
+	if _, _, code := a.run(t, "claim", "take", change, "--stage", "review"); code != 1 || testtool.Git(t, bare, "for-each-ref", "--format=%(objectname)", "refs/rpir/claims") != other {
+		t.Fatalf("A retake over a moved ref: exit %d", code)
+	}
+	testtool.Git(t, bare, "update-ref", "refs/rpir/claims/"+change, old)
 	a.must(t, "claim", "take", change, "--stage", "review")
 	cur := testtool.Git(t, bare, "for-each-ref", "--format=%(objectname)", "refs/rpir/claims")
 	if cur == old || !strings.HasSuffix(testtool.Git(t, bare, "log", "-1", "--format=%s", cur), "review") {

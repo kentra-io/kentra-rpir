@@ -182,6 +182,7 @@ func TestRebuildEqualsIncrementalRun(t *testing.T) {
 		added(2, "a", false), added(3, "b", false, "a"), added(4, "c", true),
 		ev(5, "agent-started", F{"id": "l"}),
 		lead(6, "l"),
+		ev(5, "agent-started", F{"id": "l"}),
 		ev(7, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}),
 		outcome(8, "l", "DONE"), verifier(9), outcome(10, "v", "PASS"),
 		ev(11, "milestone-blocked", F{"slug": "b", "reason": "r"}),
@@ -195,6 +196,11 @@ func TestRebuildEqualsIncrementalRun(t *testing.T) {
 	want, err := os.ReadFile(Path(dir))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if all, err := events.Read(dir); err != nil {
+		t.Fatal(err)
+	} else if cur, err := Derive(all); err != nil || cur.Agents["l"].Rounds < 1 {
+		t.Fatalf("moved start not counted: %+v, %v", cur, err)
 	}
 	os.Remove(Path(dir))
 	evs, err := events.Read(dir)

@@ -145,15 +145,7 @@ func Sync(s state.State, p Plan) ([]events.Event, error) {
 				offending = append(offending, m.Slug)
 				continue
 			}
-			bad := false
-			for _, d := range m.DependsOn {
-				if dm, ok := s.Milestones[d]; !ok || dm.Status != "done" {
-					bad = true
-				}
-			}
-			if bad {
-				offending = append(offending, m.Slug)
-			} else if old.Number != m.Number {
+			if old.Number != m.Number {
 				no := false
 				rest = append(rest, events.Event{Name: "milestone-updated", Fields: fields(m, &no)})
 			}

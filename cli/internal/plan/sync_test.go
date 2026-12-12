@@ -54,7 +54,7 @@ func mustDerive(t *testing.T, evs []events.Event) state.State {
 
 func TestSyncInsertsEditsDrops(t *testing.T) {
 	evs := running(t, ev("milestone-started", "slug", "alpha", "worktree", "w", "branch", "b", "base", "x"), ev("agent-added", "id", "L", "milestone", "alpha", "role", "lead"))
-	add, err := Sync(mustDerive(t, evs), resolve(t, "inserted.yaml"))
+	add, err := Sync(mustDerive(t, evs), resolve(t, "insert-edit-drop.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,18 +62,13 @@ func TestSyncInsertsEditsDrops(t *testing.T) {
 	if !slices.Equal(s.Milestones["delta"].DependsOn, []string{"alpha"}) || !slices.Equal(s.Milestones["beta"].DependsOn, []string{"delta"}) {
 		t.Fatalf("edges: %+v", s.Milestones)
 	}
-	if !s.Milestones["gamma"].ContractChanged || s.Milestones["beta"].ContractChanged {
-		t.Fatalf("contractChanged: gamma %v beta %v", s.Milestones["gamma"].ContractChanged, s.Milestones["beta"].ContractChanged)
+	if !s.Milestones["beta"].ContractChanged || s.Milestones["delta"].ContractChanged {
+		t.Fatalf("contractChanged: beta %v delta %v", s.Milestones["beta"].ContractChanged, s.Milestones["delta"].ContractChanged)
 	}
-	add, err = Sync(mustDerive(t, evs), resolve(t, "dropped.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s = mustDerive(t, append(evs, add...))
 	if _, ok := s.Milestones["gamma"]; ok || len(s.Dropped) != 0 {
 		t.Fatalf("gamma %v dropped %v", s.Milestones["gamma"], s.Dropped)
 	}
-	if add, _ := Sync(s, resolve(t, "dropped.yaml")); len(add) != 0 {
+	if add, _ := Sync(s, resolve(t, "insert-edit-drop.yaml")); len(add) != 0 {
 		t.Fatalf("second sync: %v", add)
 	}
 }

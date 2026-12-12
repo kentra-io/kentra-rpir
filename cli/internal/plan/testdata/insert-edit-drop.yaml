@@ -44,25 +44,9 @@ milestones:
     contract:
       check: "go test ./..."
       criteria:
-        - name: b_test.go::TestB
+        - name: b_test.go::TestB2
           given: "x"
           when: "y"
           then: "z"
       paths: ["b/**"]
     depends-on: [delta]
-  - number: 4
-    slug: gamma
-    goal: Gamma exists
-    description: |
-      Why: third.
-    deliverables: |
-      g.go
-    contract:
-      check: "go test ./..."
-      criteria:
-        - name: g_test.go::TestG2
-          given: "x"
-          when: "y"
-          then: "z"
-      paths: ["g/**"]
-    depends-on: [beta]

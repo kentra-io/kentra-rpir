@@ -398,6 +398,12 @@ A later revision of an approved change goes through step 9 and, before
 implement starts, commits in main the same way, with the message
 `plan: amend <title>`.
 
+The stage is done when the change folder is committed, `rpir show <change>`
+reports `planned`, and the claim is released (only when this stage took it).
+End with one line:
+
+`Planned: <change folder> (<short sha>). Next: /kentra-rpir:implement.`
+
 ### Amend during implement
 
 Once the change is `implementing`, spec and plan edits happen on the
@@ -412,10 +418,11 @@ in main. Implement keeps running while you amend.
    `plan: amend <title>`, and push when there is a remote. The running
    orchestrator picks the amendment up at its next `rpir plan sync`.
 
-The stage is done when the change folder is committed on the integration branch
-and the claim is released (only when this stage took it). End with one line:
+The amend is done when the change folder is committed on the integration
+branch (and pushed when there is a remote) and the claim is released (only
+when this stage took it; a `held` claim releases nothing). End with one line:
 
-`Planned: <change folder> (<short sha>). Next: /kentra-rpir:implement.`
+`Amended: <change folder> (<short sha>) on rpir/<slug>; the orchestrator picks it up at its next plan sync.`
 
 ## Red flags
 

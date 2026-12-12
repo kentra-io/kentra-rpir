@@ -761,7 +761,7 @@ project root, which is among the repositories when it is a git repository.
    waits as `waiting-on-user`, and `rpir milestone done` records it. For every
    milestone whose dependencies are merged, while fewer than
    `implement.maxParallel` milestones are in progress (a lead dispatched, not yet
-   merged or settled as blocked), run `rpir milestone start`, create its worktree
+   merged or settled as blocked), create its worktree, run `rpir milestone start`
    and dispatch a lead in the background with `lead-prompt.md`: the spec's path,
    the plan's `description`, the plan-level and milestone `rules`, and the
    milestone's goal, description, deliverables and contract. Run `rpir agent add`
@@ -780,8 +780,8 @@ project root, which is among the repositories when it is a git repository.
    `rpir milestone block` records.
 5. **Integrate.** Merge the milestone branch into the integration branch with
    `--no-ff`, resolve any conflict keeping both sides' intent, run the check
-   there, record the head with `rpir repo head` and the merge with
-   `rpir milestone done`, remove the milestone worktree, and dispatch whatever is
+   there, record the head with `rpir repo head`, remove the milestone worktree, record
+   the merge with `rpir milestone done`, and dispatch whatever is
    now unblocked.
 6. **Finish.** Show the user every pending `human:` criterion, in the integration
    worktree, and record each answer; a rejected one is fixed by a fresh lead in a

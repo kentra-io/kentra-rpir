@@ -107,6 +107,14 @@ fi
 if [ -n "$change" ]; then
   if ! out=$(cd "$root" && rpir claim take "$change" --stage "$stage" 2>&1); then
     echo "$out"
+    case $out in
+      *claimLabel*)
+        cat <<EOT
+Ask the user for a label for this machine, such as factory-1 or workstation (never a hostname or username).
+Write it as claimLabel: in ${XDG_CONFIG_HOME:-$HOME/.config}/kentra-rpir/config.yaml, then run stage-start again.
+EOT
+        ;;
+    esac
     exit 3
   fi
   echo "claim: $(printf '%s\n' "$out" | tail -n 1)"

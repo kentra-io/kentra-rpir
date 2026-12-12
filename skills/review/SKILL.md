@@ -28,16 +28,14 @@ continue or switch models.
 1. Find the change: the folder the user names, else
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/sessions.sh" current --project <project root> --session "${CLAUDE_SESSION_ID}"`
    (the session's own change, else the newest by sessions file). Confirm
-   your choice with the user. Its spec should say
-   `status: in-review`. A spec whose `tier` is `full` or `light` belongs to
+   your choice with the user. `rpir show <change> --json` should
+   report `status` `in-review` (main's spec still says `planned` until the
+   squash merge). A spec whose `tier` is `full` or `light` belongs to
    a change started under kentra-rpir 0.5.x, which finishes on 0.5.x: stop
    and tell the user so.
 2. **Stage start.** Run
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/stage-start.sh" "<project root>" --change <change> --stage review`.
-   - On exit 3, stop and relay its lines. When a line names `claimLabel`, ask
-     the user for this machine's label (such as `factory-1` or `workstation`,
-     never a hostname or username), write it as `claimLabel:` in the user
-     config, and run stage-start again.
+   - On exit 3, stop, relay its lines and follow any instructions it prints.
    - On `user-config: missing`, follow the instructions it prints (the user's
      questions, in one message) before going on.
    - Remember its `mode:` line: on `mode: untracked`, skip every commit of

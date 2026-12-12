@@ -54,10 +54,7 @@ worktree's absolute path instead.
    `rpir show <change> --json` reports `status` `implementing` (a resumed run).
 2. **Stage start.** Run
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/stage-start.sh" "<project root>" --change <change> --stage implement`.
-   - On exit 3, stop and relay its lines. When a line names `claimLabel`, ask
-     the user for this machine's label (such as `factory-1` or `workstation`,
-     never a hostname or username), write it as `claimLabel:` in the user
-     config, and run stage-start again.
+   - On exit 3, stop, relay its lines and follow any instructions it prints.
    - On `user-config: missing`, follow the instructions it prints (the user's
      questions, in one message) before going on.
    - Remember its `mode:` line: on `mode: untracked`, no commit of the change
@@ -321,11 +318,10 @@ Every lead and verifier dispatch, first or replacement, from any step, sets:
 - `prompt`: the filled template, its first line kept verbatim as the
   prompt's first line.
 
-The milestone graph pane maps each dispatch to its milestone by that first line
-and the `description`, and follows a resumed lead or verifier by its agent id.
-A prompt too long to send whole goes in a file: the Agent `prompt` is then the
-filled template's first line and its `Work only in` paragraph, with the
-worktree's absolute path, followed by the file's absolute path and an
+The Agent tool has no working directory: an agent learns its worktree only from
+its prompt. A prompt too long to send whole goes in a file: the Agent `prompt`
+is then the filled template's first line and its `Work only in` paragraph, with
+the worktree's absolute path, followed by the file's absolute path and an
 instruction to read all of it.
 
 ## Decide or ask
@@ -452,4 +448,4 @@ When audits launched, add `Audit running: <names>.`
 | "The spec is slightly wrong; I'll fix it in the plan" | Anything that changes the spec goes to the user. |
 | "I'll leave the FAIL out of the report" | The retro reads the transcripts. Report it. |
 | "I'll wait for the audit before ending" | It runs in the background; review waits for its markers. |
-| "The prompt is long; I'll send just the path to its file" | The Agent prompt starts with the template's first line and `Work only in` paragraph; the path follows them. |
+| "The prompt is long; I'll send just the path to its file" | The agent learns its worktree only from the prompt: it starts with the template's first line and `Work only in` paragraph; the path follows them. |

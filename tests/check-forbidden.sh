@@ -30,8 +30,8 @@ check_root() { # check_root <root>
   done
   rc=0
   while IFS= read -r term; do
-    # shellcheck disable=SC2086 # $dirs is deliberately unquoted: it holds several paths
     hits=
+    # shellcheck disable=SC2086 # $dirs is deliberately unquoted: it holds several paths
     [ -n "$dirs" ] && hits=$(grep -rniE -e "$term" $dirs 2>/dev/null)
     if [ -n "$hits" ]; then
       printf '%s\n' "$hits" | while IFS= read -r hit; do
@@ -45,6 +45,7 @@ check_root() { # check_root <root>
 $terms
 EOT
   check_scoped "$1" 'implement-state\.json' skills README.md || rc=1
+# shellcheck disable=SC2016 # the backticks are literal text in the string
   check_scoped "$1" '(^|[^a-z])(sets?|edits?|marks?)( the spec.s)? `status: [a-z-]+`' skills docs/process.md README.md || rc=1
   return $rc
 }
@@ -130,6 +131,7 @@ fi
 mkdir "$tmp/status"
 cp -R skills "$tmp/status/skills"
 target=$(find "$tmp/status/skills" -type f | head -n 1)
+  # shellcheck disable=SC2016 # the backticks are literal text in the pattern
 echo 'Set the spec'"'"'s `status: implementing`.' >> "$target"
 out=$(sh "$self" "$tmp/status" 2>&1)
 rc=$?

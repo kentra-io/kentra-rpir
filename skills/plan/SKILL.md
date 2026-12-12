@@ -77,10 +77,7 @@ runs in the background from the first premise on.
   existing change, find it first (the next but one bullet), then add
   `--change <change> --stage plan`; when `rpir show <change> --json` reports
   `status` `implementing` (the amend case below), use `--stage amend`.
-  - On exit 3, stop and relay its lines. When a line names `claimLabel`, ask
-    the user for this machine's label (such as `factory-1` or `workstation`,
-    never a hostname or username), write it as `claimLabel:` in the user
-    config, and run stage-start again.
+  - On exit 3, stop, relay its lines and follow any instructions it prints.
   - On `user-config: missing`, follow the instructions it prints (the user's
     questions, in one message) before going on.
   - Remember its `mode:` line: on `mode: untracked`, skip every commit of the
@@ -112,11 +109,13 @@ runs in the background from the first premise on.
     older, bring it to 0.5.0 as `validate` says (step 7's rules) and send it
     through the review (step 8) again.
   - Otherwise resume at the step its state shows:
+    Route by the `status` that `rpir show <change> --json` reports:
     - `draft`: step 2;
     - `agreed`: step 7 at the standard tier with no `plan.yaml` yet; step 9
       when `<reviewed>` already holds copies of the documents; otherwise
       step 8;
-    - `planned`: step 9.
+    - `planned`: step 9;
+    - `implementing`: Amend during implement.
 - **A new change:** `rpir/changes/<today>-<slug>/`, the slug 2–4 kebab-case
   words. Copy the spec template into it as `spec.md` (its front matter says
   `status: draft`), then run `rpir change create <change>`. From here `rpir`
@@ -413,8 +412,8 @@ in main. Implement keeps running while you amend.
    `plan: amend <title>`, and push when there is a remote. The running
    orchestrator picks the amendment up at its next `rpir plan sync`.
 
-The stage is done when the change folder is committed, the spec says
-`status: planned` and the claim is released (when this stage took it). End with one line:
+The stage is done when the change folder is committed on the integration branch
+and the claim is released (only when this stage took it). End with one line:
 
 `Planned: <change folder> (<short sha>). Next: /kentra-rpir:implement.`
 

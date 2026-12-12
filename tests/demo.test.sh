@@ -55,9 +55,11 @@ if command -v "$go" >/dev/null 2>&1; then
   change=rpir/changes/2026-10-16-demo-diamond
   shown=$(cd "$project" && rpir show "$change"); rc=$?
   check "demo change has a log: show exits 0" test "$rc" -eq 0
+  # shellcheck disable=SC2016 # $1 expands in the inner sh, not here
   check "demo change has a log: show says planned" sh -c 'printf "%s\n" "$1" | grep -q "status: planned"' _ "$shown"
   check "demo change has a log: spec still planned" grep -qx 'status: planned' "$spec"
   check "demo change has a log: events.jsonl exists" test -f "$project/$change/.local/events.jsonl"
+  # shellcheck disable=SC2016 # $1 expands in the inner sh, not here
   check "demo change has a log: list works with the epic" sh -c 'cd "$1" && rpir list' _ "$project"
 else
   echo "skip - demo change has a log: go not found"

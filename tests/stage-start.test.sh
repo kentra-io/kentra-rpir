@@ -136,6 +136,11 @@ checkeq "stage needs the claim: taken exits 0" "$rc" "0"
 check "stage needs the claim: prints claim: taken" sh -c "printf '%s\n' \"\$1\" | grep -qx 'claim: taken'" _ "$out"
 checkeq "stage needs the claim: both calls logged" "$(grep -c "^claim take $ch --stage implement\$" "$RPIR_STUB_LOG")" "2"
 
+# claim take names claimLabel
+out=$(RPIR_STUB_CLAIM_RC=1 RPIR_STUB_CLAIM_ERR="rpir: no claimLabel in the user config" sh "$script" "$cproj" --change "$ch" --stage implement); rc=$?
+checkeq "claimLabel missing exits 3" "$rc" "3"
+case $out in *"claimLabel:"*"run stage-start again"*) echo "ok   - claimLabel missing prints the instruction" ;; *) echo "FAIL - claimLabel missing prints the instruction (got [$out])"; fails=$((fails + 1)) ;; esac
+
 # amend under a held claim
 : > "$RPIR_STUB_LOG"
 out=$(RPIR_STUB_CLAIM_OUT=held sh "$script" "$cproj" --change "$ch" --stage amend); rc=$?

@@ -379,6 +379,9 @@ func Derive(evs []events.Event) (State, error) {
 	return s, nil
 }
 
+// AfterWrite, when set, runs after every successful Write, inside the change's lock.
+var AfterWrite func(dir string, s State)
+
 func Write(dir string, s State) error {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -403,7 +406,13 @@ func Write(dir string, s State) error {
 	if err := os.Chmod(f.Name(), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), Path(dir))
+	if err := os.Rename(f.Name(), Path(dir)); err != nil {
+		return err
+	}
+	if AfterWrite != nil {
+		AfterWrite(dir, s)
+	}
+	return nil
 }
 
 func Read(dir string) (State, bool, error) {

@@ -1,0 +1,376 @@
+// Package tracker mirrors a change's state onto its Backlog.md task; it edits task files and never commits.
+package tracker
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kentra-io/kentra-rpir/cli/internal/project"
+	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
+	"github.com/kentra-io/kentra-rpir/cli/internal/state"
+)
+
+const minVersion = "1.57.4"
+
+var columns = []string{"Backlog", "Drafting", "Agreed", "Planned", "Implementing", "In review", "Done"}
+
+var columnOf = map[string]string{
+	"draft": "Drafting", "agreed": "Agreed", "planned": "Planned", "implementing": "Implementing",
+	"in-review": "In review", "done": "Done", "cancelled": "Done",
+}
+
+// notice is a warning whose text stands on its own.
+type notice string
+
+func (n notice) Error() string { return string(n) }
+
+// Warn prints err as a warning on stderr.
+func Warn(err error) {
+	var n notice
+	if errors.As(err, &n) {
+		fmt.Fprintf(os.Stderr, "rpir: warning: %s\n", n)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "rpir: warning: Backlog.md task not updated: %v\n", err)
+}
+
+// Enabled reports whether the project at root turns the Backlog.md adapter on.
+func Enabled(root string) bool {
+	cfg, err := project.LoadConfig(root)
+	return err == nil && cfg.Tracker == "backlog"
+}
+
+var (
+	verOnce sync.Once
+	verErr  error
+	verRe   = regexp.MustCompile(`\d+\.\d+\.\d+`)
+)
+
+func older(v, min string) bool {
+	a, b := strings.Split(v, "."), strings.Split(min, ".")
+	for i := range b {
+		x, _ := strconv.Atoi(a[i])
+		y, _ := strconv.Atoi(b[i])
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
+// ready checks the backlog version once per process.
+func ready() error {
+	verOnce.Do(func() {
+		out, err := exec.Command("backlog", "--version").Output()
+		if err != nil {
+			verErr = fmt.Errorf("backlog --version: %v", err)
+			return
+		}
+		v := verRe.FindString(string(out))
+		if v == "" || older(v, minVersion) {
+			if v == "" {
+				v = strings.TrimSpace(string(out))
+			}
+			verErr = notice(fmt.Sprintf("backlog %s is older than %s; Backlog.md task not updated", v, minVersion))
+		}
+	})
+	return verErr
+}
+
+// run executes backlog against the board's main checkout, retrying when another process holds the task.
+func run(board string, args ...string) (string, error) {
+	if err := ready(); err != nil {
+		return "", err
+	}
+	delay := 100 * time.Millisecond
+	for try := 0; ; try++ {
+		cmd := exec.Command("backlog", args...)
+		cmd.Dir = board
+		cmd.Env = append(os.Environ(), "BACKLOG_CWD="+board)
+		var o, e bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &o, &e
+		err := cmd.Run()
+		if err == nil {
+			return o.String(), nil
+		}
+		msg := strings.TrimSpace(e.String() + o.String())
+		if try < 3 && strings.Contains(msg, "is being modified by another process") {
+			time.Sleep(delay)
+			delay *= 2
+			continue
+		}
+		return "", fmt.Errorf("backlog %s: %v: %s", strings.Join(args[:min(2, len(args))], " "), err, msg)
+	}
+}
+
+// boardAt returns the main checkout of the repository repo (relative to root), which must hold a Backlog.md board.
+func boardAt(root, repo string) (string, error) {
+	dir := filepath.Join(root, repo)
+	board, err := project.Root(dir)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(filepath.Join(board, "backlog", "config.yml")); err != nil {
+		return "", notice(fmt.Sprintf("%s has no Backlog.md board (run rpir tracker init there); nothing written", board))
+	}
+	return board, nil
+}
+
+func field(path, key string) string {
+	fm, err := spec.ReadFrontMatter(path)
+	if err != nil {
+		return ""
+	}
+	s, _ := fm[key].(string)
+	return s
+}
+
+// epicOf returns the root and spec of the epic the change names, when that epic's folder exists.
+func epicOf(root, change string) (epicRoot, epicSpec string, ok bool) {
+	repo, folder, found := strings.Cut(field(filepath.Join(root, change, "spec.md"), "epic"), "#")
+	if !found || repo == "" || folder == "" {
+		return "", "", false
+	}
+	dir := filepath.Join(root, repo)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", "", false
+	}
+	epicRoot, err := project.Root(dir)
+	if err != nil {
+		return "", "", false
+	}
+	epicSpec = filepath.Join(epicRoot, "rpir", "changes", folder, "spec.md")
+	_, err = os.Stat(epicSpec)
+	return epicRoot, epicSpec, err == nil
+}
+
+// Board returns the main checkout of the repository that holds the change's task, and its path relative to root.
+func Board(root, change string) (boardRoot, repoRel string, err error) {
+	boardRoot = root
+	if epicRoot, _, ok := epicOf(root, change); ok {
+		boardRoot = epicRoot
+	}
+	rel, err := filepath.Rel(root, boardRoot)
+	if err != nil {
+		return "", "", err
+	}
+	repoRel = filepath.ToSlash(rel)
+	boardRoot, err = boardAt(root, repoRel)
+	return boardRoot, repoRel, err
+}
+
+// TaskFile returns the task file of task id on the board.
+func TaskFile(boardRoot, id string) (string, error) {
+	m, _ := filepath.Glob(filepath.Join(boardRoot, "backlog", "tasks", strings.ToLower(id)+" - *.md"))
+	if len(m) == 0 {
+		return "", fmt.Errorf("no task file for %s in %s", id, boardRoot)
+	}
+	return m[0], nil
+}
+
+var (
+	taskRe      = regexp.MustCompile(`(?m)^Task (\S+) - `)
+	milestoneRe = regexp.MustCompile(`\((m-\d+)\)`)
+)
+
+// epicMilestone returns the Backlog.md milestone id of the epic, creating it when the epic spec has none.
+func epicMilestone(board, epicSpec string) (string, error) {
+	if _, id, ok := strings.Cut(field(epicSpec, "issue"), "#"); ok && id != "" {
+		return id, nil
+	}
+	out, err := run(board, "milestone", "add", field(epicSpec, "title"))
+	if err != nil {
+		return "", err
+	}
+	m := milestoneRe.FindStringSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("backlog milestone add: no milestone id in %q", strings.TrimSpace(out))
+	}
+	return m[1], spec.SetField(epicSpec, "issue", ".#"+m[1])
+}
+
+// Create makes the change's task and returns its issue reference, <repo>#<task id>.
+func Create(root, change string) (string, error) {
+	board, repo, err := Board(root, change)
+	if err != nil {
+		return "", err
+	}
+	specPath := filepath.Join(root, change, "spec.md")
+	title := field(specPath, "title")
+	if title == "" {
+		title = project.Slug(change)
+	}
+	tier := field(specPath, "tier")
+	if tier == "" {
+		tier = "standard"
+	}
+	ref, err := filepath.Rel(board, specPath)
+	if err != nil {
+		return "", err
+	}
+	args := []string{"task", "create", title, "-s", "Drafting", "-l", "tier:" + tier, "--ref", filepath.ToSlash(ref), "--plain"}
+	if epicRoot, epicSpec, ok := epicOf(root, change); ok {
+		m, err := epicMilestone(epicRoot, epicSpec)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, "-m", m)
+	}
+	out, err := run(board, args...)
+	if err != nil {
+		return "", err
+	}
+	m := taskRe.FindStringSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("backlog task create: no task id in %q", strings.TrimSpace(out))
+	}
+	return repo + "#" + m[1], nil
+}
+
+// issueOf reads the change's issue from its spec, the integration worktree's first, falling back to the state.
+func issueOf(root string, s state.State) string {
+	p := filepath.Join(root, ".worktrees", project.Slug(s.Change), s.Change, "spec.md")
+	if _, err := os.Stat(p); err != nil {
+		p = filepath.Join(root, s.Change, "spec.md")
+	}
+	if v := field(p, "issue"); v != "" {
+		return v
+	}
+	return s.Issue
+}
+
+// Project edits the change's task to follow s; it never writes state.
+func Project(root string, s state.State) error {
+	if !Enabled(root) {
+		return nil
+	}
+	repo, id, ok := strings.Cut(issueOf(root, s), "#")
+	if !ok || id == "" {
+		return nil
+	}
+	board, err := boardAt(root, repo)
+	if err != nil {
+		return err
+	}
+	tier := s.Tier
+	if tier == "" {
+		tier = "standard"
+	}
+	labels := []string{"tier:" + tier}
+	waiting := s.Status == "in-review"
+	for _, m := range s.Milestones {
+		waiting = waiting || m.Status == "waiting-on-user"
+	}
+	if waiting {
+		labels = append(labels, "waiting:owner")
+	}
+	if s.Status == "cancelled" {
+		labels = append(labels, "cancelled")
+	}
+	args := []string{"task", "edit", id, "-s", columnOf[s.Status], "-l", strings.Join(labels, ",")}
+	if s.Claim != nil {
+		args = append(args, "-a", s.Claim.Label)
+	} else {
+		args = append(args, "-a", "")
+	}
+
+	var done []string
+	if importOnly := s.ImportedStatus != "" && !s.RunStarted && len(s.Milestones) == 0; importOnly {
+		if s.Status == "done" {
+			n, err := criteriaCount(board, id)
+			if err != nil {
+				return err
+			}
+			for i := 1; i <= n; i++ {
+				done = append(done, strconv.Itoa(i))
+			}
+		}
+	} else if len(s.Milestones) > 0 {
+		slugs := make([]string, 0, len(s.Milestones))
+		for slug := range s.Milestones {
+			slugs = append(slugs, slug)
+		}
+		slices.SortFunc(slugs, func(a, b string) int { return s.Milestones[a].Number - s.Milestones[b].Number })
+		for i, slug := range slugs {
+			m := s.Milestones[slug]
+			args = append(args, "--acceptance-criteria", slug+": "+m.Status)
+			if m.Status == "done" {
+				done = append(done, strconv.Itoa(i+1))
+			}
+		}
+	}
+	if _, err := run(board, args...); err != nil {
+		return err
+	}
+	if len(done) == 0 {
+		return nil
+	}
+	check := []string{"task", "edit", id}
+	for _, n := range done {
+		check = append(check, "--check-ac", n)
+	}
+	_, err = run(board, check...)
+	return err
+}
+
+var countRe = regexp.MustCompile(`"id":\s*"([^"]+)"|"acceptanceCriteriaCount":\s*(\d+)`)
+
+// criteriaCount returns the number of acceptance criteria on task id.
+func criteriaCount(board, id string) (int, error) {
+	out, err := run(board, "task", "list", "--json")
+	if err != nil {
+		return 0, err
+	}
+	cur := ""
+	for _, m := range countRe.FindAllStringSubmatch(out, -1) {
+		if m[1] != "" {
+			cur = m[1]
+		} else if cur == id {
+			return strconv.Atoi(m[2])
+		}
+	}
+	return 0, fmt.Errorf("task %s not in backlog task list", id)
+}
+
+// Init sets up a Backlog.md board in the repository at root, with rpir's columns and nothing else written.
+func Init(root string) error {
+	cfgPath := filepath.Join(root, "backlog", "config.yml")
+	if _, err := os.Stat(cfgPath); err != nil {
+		if _, err := run(root, "init", filepath.Base(root), "--defaults", "--integration-mode", "none"); err != nil {
+			return err
+		}
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return err
+	}
+	quoted := make([]string, len(columns))
+	for i, c := range columns {
+		quoted[i] = strconv.Quote(c)
+	}
+	for k, v := range map[string]string{
+		"statuses":              "[" + strings.Join(quoted, ", ") + "]",
+		"default_status":        strconv.Quote(columns[0]),
+		"check_active_branches": "false",
+		"remote_operations":     "false",
+	} {
+		re := regexp.MustCompile(`(?m)^` + k + `:.*$`)
+		line := []byte(k + ": " + v)
+		if re.Match(data) {
+			data = re.ReplaceAllLiteral(data, line)
+		} else {
+			data = append(append(data, line...), '\n')
+		}
+	}
+	return os.WriteFile(cfgPath, data, 0o644)
+}

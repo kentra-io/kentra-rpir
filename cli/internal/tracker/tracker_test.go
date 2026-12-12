@@ -1,0 +1,429 @@
+package tracker_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
+)
+
+const (
+	alpha     = "2026-12-01-alpha"
+	alphaSpec = "rpir/changes/" + alpha + "/spec.md"
+)
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func specText(title, status, extra string) string {
+	return "---\ntitle: " + title + "\ntype: feature\nstatus: " + status + "\ntier: standard\n" + extra + "---\n\nBody.\n"
+}
+
+func rpir(t *testing.T, dir string, args ...string) (string, string) {
+	t.Helper()
+	out, errOut, code := testtool.Run(t, dir, args...)
+	if code != 0 {
+		t.Fatalf("rpir %v: exit %d: %s", args, code, errOut)
+	}
+	return out, errOut
+}
+
+// gitRepo makes a committed git project whose config sets the tracker.
+func gitRepo(t *testing.T, dir, tracker string) string {
+	t.Helper()
+	testtool.Git(t, filepath.Dir(dir), "init", "-q", dir)
+	write(t, filepath.Join(dir, ".gitignore"), "rpir/**/.local/\n.worktrees/\n")
+	write(t, filepath.Join(dir, "rpir/config.yaml"), "track: true\ntracker: "+tracker+"\n")
+	testtool.Git(t, dir, "add", "-A")
+	testtool.Git(t, dir, "commit", "-q", "-m", "init")
+	return dir
+}
+
+func commitAll(t *testing.T, dir, msg string) {
+	t.Helper()
+	testtool.Git(t, dir, "add", "-A")
+	testtool.Git(t, dir, "commit", "-q", "-m", msg)
+}
+
+// boardRepo is a git project with tracker backlog and an initialised board.
+func boardRepo(t *testing.T, dir string) string {
+	t.Helper()
+	gitRepo(t, dir, "backlog")
+	rpir(t, dir, "tracker", "init")
+	commitAll(t, dir, "board")
+	return dir
+}
+
+type task struct {
+	ID        string   `json:"id"`
+	Status    string   `json:"status"`
+	Labels    []string `json:"labels"`
+	Milestone string   `json:"milestone"`
+	Done      int      `json:"acceptanceCriteriaCompleted"`
+	Count     int      `json:"acceptanceCriteriaCount"`
+}
+
+func tasks(t *testing.T, board string) []task {
+	t.Helper()
+	cmd := exec.Command("backlog", "task", "list", "--json")
+	cmd.Dir = board
+	cmd.Env = append(os.Environ(), "BACKLOG_CWD="+board)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("backlog task list: %v", err)
+	}
+	var v struct{ Tasks []task }
+	if err := json.Unmarshal(out, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.Tasks
+}
+
+func only(t *testing.T, board string) task {
+	t.Helper()
+	ts := tasks(t, board)
+	if len(ts) != 1 {
+		t.Fatalf("want one task, got %+v", ts)
+	}
+	slices.Sort(ts[0].Labels)
+	return ts[0]
+}
+
+func expect(t *testing.T, step string, got task, status string, done, count int, labels ...string) {
+	t.Helper()
+	slices.Sort(labels)
+	if got.Status != status || got.Done != done || got.Count != count || !slices.Equal(got.Labels, labels) {
+		t.Fatalf("after %s: got %+v, want %s %d/%d %v", step, got, status, done, count, labels)
+	}
+}
+
+func issueLine(t *testing.T, specPath string) string {
+	t.Helper()
+	for _, l := range strings.Split(read(t, specPath), "\n") {
+		if v, ok := strings.CutPrefix(l, "issue:"); ok {
+			v, _, _ = strings.Cut(v, " #")
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// stub puts a backlog script first on PATH; it logs its calls to the returned file.
+func stub(t *testing.T, script string) string {
+	t.Helper()
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	write(t, filepath.Join(bin, "backlog"), "#!/bin/sh\necho \"$*\" >> \""+log+"\"\n"+script)
+	if err := os.Chmod(filepath.Join(bin, "backlog"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	return log
+}
+
+// stubProject is a plain directory project with a fake board and a change that already names an issue.
+func stubProject(t *testing.T, tracker string) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "rpir/config.yaml"), "track: true\ntracker: "+tracker+"\n")
+	write(t, filepath.Join(dir, "backlog/config.yml"), "statuses: []\n")
+	write(t, filepath.Join(dir, alphaSpec), specText("alpha", "draft", "issue: .#TASK-1\n"))
+	return dir
+}
+
+func stateStatus(t *testing.T, dir string) string {
+	t.Helper()
+	var s struct{ Status string }
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "rpir/changes", alpha, ".local/state.json"))), &s); err != nil {
+		t.Fatal(err)
+	}
+	return s.Status
+}
+
+func planYAML(slugs ...string) string {
+	var b strings.Builder
+	b.WriteString("schemaVersion: 0.5.0\ndescription: |\n  An invented tool.\nmilestones:\n")
+	for i, s := range slugs {
+		fmt.Fprintf(&b, `  - number: %d
+    slug: %s
+    goal: Goal of %s
+    description: |
+      Why: %s.
+    deliverables: |
+      %s.go
+    contract:
+      check: "go test ./..."
+      criteria:
+        - name: "a_test.go::TestA"
+          given: "x"
+          when: "y"
+          then: "z"
+      paths: ["%s/**"]
+    depends-on: []
+`, i+1, s, s, s, s, s)
+	}
+	return b.String()
+}
+
+func TestBacklogTaskFollowsLifecycle(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.Require(t, "milestoned-plan-dag")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	tier := "tier:standard"
+
+	rpir(t, work, "change", "create", alpha)
+	expect(t, "create", only(t, work), "Drafting", 0, 0, tier)
+	rpir(t, work, "change", "status", alpha, "agreed")
+	expect(t, "agreed", only(t, work), "Agreed", 0, 0, tier)
+	rpir(t, work, "change", "status", alpha, "planned")
+	expect(t, "planned", only(t, work), "Planned", 0, 0, tier)
+
+	write(t, filepath.Join(work, "rpir/changes", alpha, "plan.yaml"), planYAML("one", "two"))
+	commitAll(t, work, "plan")
+	testtool.Git(t, work, "branch", "rpir/alpha")
+	rpir(t, work, "plan", "sync", alpha)
+	expect(t, "plan sync", only(t, work), "Planned", 0, 2, tier)
+
+	rpir(t, work, "change", "status", alpha, "implementing")
+	expect(t, "implementing", only(t, work), "Implementing", 0, 2, tier)
+	for i, m := range []string{"one", "two"} {
+		rpir(t, work, "agent", "add", alpha, m, "L"+m, "--role", "lead")
+		rpir(t, work, "agent", "outcome", alpha, "L"+m, "DONE")
+		rpir(t, work, "agent", "add", alpha, m, "V"+m, "--role", "verifier")
+		rpir(t, work, "agent", "outcome", alpha, "V"+m, "PASS")
+		rpir(t, work, "milestone", "done", alpha, m)
+		expect(t, "milestone "+m, only(t, work), "Implementing", i+1, 2, tier)
+	}
+	rpir(t, work, "change", "status", alpha, "in-review")
+	expect(t, "in-review", only(t, work), "In review", 2, 2, tier, "waiting:owner")
+	rpir(t, work, "change", "status", alpha, "done")
+	expect(t, "done", only(t, work), "Done", 2, 2, tier)
+}
+
+func TestCancelledIsDoneWithLabel(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	rpir(t, work, "change", "create", alpha)
+	rpir(t, work, "change", "status", alpha, "agreed")
+	rpir(t, work, "change", "status", alpha, "planned")
+	rpir(t, work, "change", "cancel", alpha)
+	expect(t, "cancel", only(t, work), "Done", 0, 0, "tier:standard", "cancelled")
+}
+
+func TestProjectionFailureNeverFailsState(t *testing.T) {
+	stub(t, "exit 1\n")
+	dir := stubProject(t, "backlog")
+	_, errOut := rpir(t, dir, "change", "status", alpha, "agreed")
+	if !strings.Contains(errOut, "rpir: warning: Backlog.md task not updated") {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if stateStatus(t, dir) != "agreed" || !strings.Contains(read(t, filepath.Join(dir, alphaSpec)), "status: agreed") {
+		t.Fatal("state or spec did not move to agreed")
+	}
+}
+
+func TestOffWithoutTrackerKey(t *testing.T) {
+	log := stub(t, "exit 0\n")
+	dir := stubProject(t, "none")
+	write(t, filepath.Join(dir, "rpir/changes/beta/spec.md"), specText("beta", "draft", ""))
+	rpir(t, dir, "change", "create", "beta")
+	for _, s := range []string{"agreed", "planned", "implementing", "in-review", "done"} {
+		rpir(t, dir, "change", "status", alpha, s)
+		rpir(t, dir, "change", "status", "beta", s)
+	}
+	if _, err := os.Stat(log); err == nil {
+		t.Fatalf("backlog was called:\n%s", read(t, log))
+	}
+}
+
+func TestBacklogTaskOnEpicBoard(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	base := t.TempDir()
+	first, second := boardRepo(t, filepath.Join(base, "first")), boardRepo(t, filepath.Join(base, "second"))
+	write(t, filepath.Join(first, "rpir/changes/2026-12-01-ep/spec.md"), "---\ntitle: Big epic\ntype: epic\nstatus: draft\ntier: standard\nissue:\n---\n")
+	commitAll(t, first, "epic")
+	write(t, filepath.Join(second, alphaSpec), specText("alpha", "draft", "epic: ../first#2026-12-01-ep\nissue:\n"))
+	commitAll(t, second, "change")
+
+	rpir(t, second, "change", "create", alpha)
+	got := only(t, first)
+	if got.Milestone != "m-0" || got.Status != "Drafting" {
+		t.Fatalf("task on the epic board: %+v", got)
+	}
+	if n := len(tasks(t, second)); n != 0 {
+		t.Fatalf("second board has %d tasks", n)
+	}
+	if v := issueLine(t, filepath.Join(second, alphaSpec)); v != "../first#"+got.ID {
+		t.Fatalf("issue %q", v)
+	}
+	if v := issueLine(t, filepath.Join(first, "rpir/changes/2026-12-01-ep/spec.md")); v != ".#m-0" {
+		t.Fatalf("epic issue %q", v)
+	}
+}
+
+func TestMissingEpicFallsBack(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	write(t, filepath.Join(work, alphaSpec), specText("alpha", "draft", "epic: .#2026-12-01-nope\nissue:\n"))
+	rpir(t, work, "change", "create", alpha)
+	if got := only(t, work); got.Status != "Drafting" || got.Milestone != "" {
+		t.Fatalf("task on the own board: %+v", got)
+	}
+	_, errOut := rpir(t, work, "show", alpha)
+	if !strings.Contains(errOut, "epic .#2026-12-01-nope not found") {
+		t.Fatalf("show stderr %q", errOut)
+	}
+}
+
+func TestCreateWritesIssue(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	rpir(t, work, "change", "create", alpha)
+	got := only(t, work)
+	if got.Status != "Drafting" {
+		t.Fatalf("task %+v", got)
+	}
+	if v := issueLine(t, filepath.Join(work, alphaSpec)); v != ".#"+got.ID {
+		t.Fatalf("issue %q, task %s", v, got.ID)
+	}
+}
+
+func TestCreateKeepsLinkedBacklogTask(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	cmd := exec.Command("backlog", "task", "create", "Linked", "-s", "Backlog")
+	cmd.Dir = work
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	id := only(t, work).ID
+	write(t, filepath.Join(work, alphaSpec), specText("alpha", "draft", "issue: .#"+id+"\n"))
+	rpir(t, work, "change", "create", alpha)
+	if got := only(t, work); got.ID != id {
+		t.Fatalf("tasks: %+v", got)
+	}
+	if v := issueLine(t, filepath.Join(work, alphaSpec)); v != ".#"+id {
+		t.Fatalf("issue %q", v)
+	}
+}
+
+func TestRetriesConcurrentEdit(t *testing.T) {
+	script := func(fails int) string {
+		count := filepath.Join(t.TempDir(), "count")
+		return fmt.Sprintf(`case "$1" in --version) echo 1.57.4; exit 0;; esac
+n=$(cat "%s" 2>/dev/null || echo 0)
+if [ "$n" -lt %d ]; then echo $((n+1)) > "%s"; echo "Edit failed: TASK-1 is being modified by another process; retry if appropriate." >&2; exit 1; fi
+`, count, fails, count)
+	}
+	log := stub(t, script(2))
+	dir := stubProject(t, "backlog")
+	_, errOut := rpir(t, dir, "change", "status", alpha, "agreed")
+	if errOut != "" {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if !strings.Contains(read(t, log), "task edit TASK-1 -s Drafting") || !strings.Contains(read(t, log), "task edit TASK-1 -s Agreed") {
+		t.Fatalf("calls:\n%s", read(t, log))
+	}
+
+	stub(t, script(4))
+	dir = stubProject(t, "backlog")
+	_, errOut = rpir(t, dir, "change", "status", alpha, "agreed")
+	if !strings.Contains(errOut, "is being modified by another process") || !strings.Contains(errOut, "warning") {
+		t.Fatalf("stderr %q", errOut)
+	}
+}
+
+func TestOldBacklogWarnsAndSkips(t *testing.T) {
+	log := stub(t, "echo 1.50.0\n")
+	dir := stubProject(t, "backlog")
+	_, errOut := rpir(t, dir, "change", "status", alpha, "agreed")
+	if !strings.Contains(errOut, "1.57.4") {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if got := strings.TrimSpace(read(t, log)); got != "--version" {
+		t.Fatalf("calls:\n%s", got)
+	}
+}
+
+func TestUninitialisedBoardWarns(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	base := t.TempDir()
+	first := gitRepo(t, filepath.Join(base, "first"), "none")
+	second := boardRepo(t, filepath.Join(base, "second"))
+	write(t, filepath.Join(first, "rpir/changes/2026-12-01-ep/spec.md"), "---\ntitle: Big epic\ntype: epic\nstatus: draft\ntier: standard\nissue:\n---\n")
+	commitAll(t, first, "epic")
+	write(t, filepath.Join(second, alphaSpec), specText("alpha", "draft", "epic: ../first#2026-12-01-ep\nissue:\n"))
+
+	_, errOut := rpir(t, second, "change", "create", alpha)
+	if !strings.Contains(errOut, "has no Backlog.md board") || !strings.Contains(errOut, "first") {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(first, "backlog")); err == nil {
+		t.Fatal("first has a backlog directory")
+	}
+	if st := testtool.Git(t, first, "status", "--porcelain"); st != "" {
+		t.Fatalf("first is dirty:\n%s", st)
+	}
+	if n := len(tasks(t, second)); n != 0 {
+		t.Fatalf("second board has %d tasks", n)
+	}
+}
+
+func TestInitWritesNoAgentFiles(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	dir := gitRepo(t, filepath.Join(t.TempDir(), "work"), "none")
+	rpir(t, dir, "tracker", "init")
+	if got := testtool.Git(t, dir, "status", "--porcelain", "-uall"); got != "?? backlog/config.yml" {
+		t.Fatalf("untracked files:\n%s", got)
+	}
+	cfg := read(t, filepath.Join(dir, "backlog/config.yml"))
+	for _, want := range []string{
+		`statuses: ["Backlog", "Drafting", "Agreed", "Planned", "Implementing", "In review", "Done"]`,
+		"check_active_branches: false", "remote_operations: false",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Fatalf("config lacks %q:\n%s", want, cfg)
+		}
+	}
+	for _, f := range []string{"AGENTS.md", "CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Fatalf("%s written", f)
+		}
+	}
+	hooks, _ := os.ReadDir(filepath.Join(dir, ".git/hooks"))
+	for _, h := range hooks {
+		if !strings.HasSuffix(h.Name(), ".sample") {
+			t.Fatalf("hook %s installed", h.Name())
+		}
+	}
+}

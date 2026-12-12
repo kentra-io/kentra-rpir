@@ -52,7 +52,11 @@ func cmdChange(c *ctx, args []string) error {
 	case "epic":
 		return c.linkEpic(rel, pos[1])
 	case "create":
-		return c.create(rel)
+		if err := c.create(rel); err != nil {
+			return err
+		}
+		c.createTask(rel)
+		return nil
 	case "status":
 		return c.setStatus(rel, pos[1], *message)
 	case "step":

@@ -1,4 +1,4 @@
 # kentra-rpir project configuration. Missing keys take the defaults in templates/kentra-rpir.yaml.
 project: kentra-rpir
-tracker: none                       # none | github | jira
+tracker: backlog                    # none | github | jira | backlog
 constitution: false                 # true: the plan stage and its reviewer read constitution/constitution.md

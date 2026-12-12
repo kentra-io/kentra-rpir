@@ -64,7 +64,7 @@ func (c *ctx) createTask(rel string) {
 	if fm, err := spec.ReadFrontMatter(path); err != nil || str(fm, "issue") != "" {
 		return
 	}
-	ref, err := tracker.Create(c.root, rel)
+	ref, _, err := tracker.Create(c.root, rel)
 	if err == nil {
 		err = spec.SetField(path, "issue", ref)
 	}

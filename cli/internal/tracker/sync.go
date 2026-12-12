@@ -136,7 +136,10 @@ func SyncAll(root string) error {
 			Warn(notice(fmt.Sprintf("%s is claimed by another machine; no task created", it.rel)))
 			continue
 		}
-		ref, err := Create(root, it.rel)
+		ref, made, err := Create(root, it.rel)
+		for _, f := range made {
+			add(it.board, f)
+		}
 		if err != nil {
 			Warn(err)
 			continue

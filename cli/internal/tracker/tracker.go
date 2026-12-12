@@ -194,12 +194,22 @@ var (
 	milestoneRe = regexp.MustCompile(`\((m-\d+)\)`)
 )
 
-// epicMilestone returns the Backlog.md milestone id of the epic, creating it when the epic spec has none.
-func epicMilestone(board, epicSpec string) (string, error) {
-	if _, id, ok := strings.Cut(field(epicSpec, "issue"), "#"); ok && id != "" {
-		return id, nil
+// milestoneFiles returns the board's files of milestone id.
+func milestoneFiles(board, id string) []string {
+	m, _ := filepath.Glob(filepath.Join(board, "backlog", "milestones", id+" - *.md"))
+	return m
+}
+
+// epicMilestone returns the Backlog.md milestone id of the epic, creating it, and reporting its files, when the spec names none or a missing one.
+func epicMilestone(board, epicSpec string) (id string, made []string, err error) {
+	if _, id, ok := strings.Cut(field(epicSpec, "issue"), "#"); ok && id != "" && len(milestoneFiles(board, id)) > 0 {
+		return id, nil, nil
 	}
-	return addMilestone(board, epicSpec)
+	id, err = addMilestone(board, epicSpec)
+	if err != nil {
+		return "", nil, err
+	}
+	return id, append(milestoneFiles(board, id), epicSpec), nil
 }
 
 // addMilestone creates the epic's milestone and writes issue: .#<id> in the epic spec.
@@ -215,11 +225,11 @@ func addMilestone(board, epicSpec string) (string, error) {
 	return m[1], spec.SetField(epicSpec, "issue", ".#"+m[1])
 }
 
-// Create makes the change's task and returns its issue reference, <repo>#<task id>.
-func Create(root, change string) (string, error) {
+// Create makes the change's task and returns its issue reference, <repo>#<task id>, and the new milestone file and epic spec it wrote, if any.
+func Create(root, change string) (ref string, made []string, err error) {
 	board, repo, err := Board(root, change)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	specPath := filepath.Join(root, change, "spec.md")
 	title := field(specPath, "title")
@@ -230,27 +240,28 @@ func Create(root, change string) (string, error) {
 	if tier == "" {
 		tier = "standard"
 	}
-	ref, err := filepath.Rel(board, specPath)
+	specRel, err := filepath.Rel(board, specPath)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	args := []string{"task", "create", title, "-s", "Drafting", "-l", "tier:" + tier, "--ref", filepath.ToSlash(ref), "--plain"}
+	args := []string{"task", "create", title, "-s", "Drafting", "-l", "tier:" + tier, "--ref", filepath.ToSlash(specRel), "--plain"}
 	if epicRoot, epicSpec, ok := epicOf(root, change); ok {
-		m, err := epicMilestone(epicRoot, epicSpec)
+		m, files, err := epicMilestone(epicRoot, epicSpec)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
+		made = files
 		args = append(args, "-m", m)
 	}
 	out, err := run(board, args...)
 	if err != nil {
-		return "", err
+		return "", made, err
 	}
 	m := taskRe.FindStringSubmatch(out)
 	if m == nil {
-		return "", fmt.Errorf("backlog task create: no task id in %q", strings.TrimSpace(out))
+		return "", made, fmt.Errorf("backlog task create: no task id in %q", strings.TrimSpace(out))
 	}
-	return repo + "#" + m[1], nil
+	return repo + "#" + m[1], made, nil
 }
 
 // SpecOf returns the change's spec in its integration worktree when there is one, else on the main checkout.
@@ -435,32 +446,39 @@ func gitIn(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// Commit commits the change's task file on the board's main checkout, with the epic's milestone file and spec when they are new or modified, then pushes.
-func Commit(root, change, message string) error {
-	if !Enabled(root) {
-		return nil
-	}
+// BoundaryFiles returns the board and the files a boundary commit carries: the change's task file, and its epic's spec and milestone files when the epic is on that board; only files git shows modified or untracked.
+func BoundaryFiles(root, change string) (board string, files []string, err error) {
 	board, file, err := TaskOf(root, change)
 	if err != nil || file == "" {
-		return err
+		return "", nil, err
 	}
 	cands := []string{file}
 	if epicRoot, epicSpec, ok := epicOf(root, change); ok && epicRoot == board {
 		cands = append(cands, epicSpec)
 		if _, id, _ := strings.Cut(field(epicSpec, "issue"), "#"); id != "" {
-			m, _ := filepath.Glob(filepath.Join(board, "backlog", "milestones", id+" - *.md"))
-			cands = append(cands, m...)
+			cands = append(cands, milestoneFiles(board, id)...)
 		}
 	}
-	var files []string
 	for _, f := range cands {
 		out, err := gitIn(board, "status", "--porcelain", "--", f)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		if out != "" {
 			files = append(files, f)
 		}
+	}
+	return board, files, nil
+}
+
+// Commit commits the change's task file on the board's main checkout, with the epic's milestone file and spec when they are new or modified, then pushes.
+func Commit(root, change, message string) error {
+	if !Enabled(root) {
+		return nil
+	}
+	board, files, err := BoundaryFiles(root, change)
+	if err != nil {
+		return err
 	}
 	if len(files) == 0 {
 		return nil
@@ -478,8 +496,7 @@ func Commit(root, change, message string) error {
 		return nil
 	}
 	if err := Push(board); err != nil {
-		rel, _ := filepath.Rel(board, file)
-		Warn(notice(fmt.Sprintf("committed %s in %s but the push failed; it stays local: %v", rel, board, err)))
+		Warn(notice(fmt.Sprintf("committed %s in %s but the push failed; it stays local: %v", strings.Join(files, ", "), board, err)))
 	}
 	return nil
 }

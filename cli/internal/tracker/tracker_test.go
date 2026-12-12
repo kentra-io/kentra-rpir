@@ -944,3 +944,86 @@ func TestCreateKeepsIssueFromWorktree(t *testing.T) {
 		t.Fatalf("main issue %q", v)
 	}
 }
+
+const siblingEpic = "rpir/changes/2026-12-01-ep/spec.md"
+
+// siblingLayout makes two committed board repositories: an epic with the given issue in the first, an agreed change naming it in the second.
+func siblingLayout(t *testing.T, epicIssue string) (first, second string) {
+	t.Helper()
+	base := t.TempDir()
+	first, second = boardRepo(t, filepath.Join(base, "first")), boardRepo(t, filepath.Join(base, "second"))
+	write(t, filepath.Join(first, siblingEpic), "---\ntitle: Big epic\ntype: epic\nstatus: draft\ntier: standard\nissue:"+epicIssue+"\n---\n")
+	commitAll(t, first, "epic")
+	write(t, filepath.Join(second, alphaSpec), specText("alpha", "agreed", "epic: ../first#2026-12-01-ep\nissue:\n"))
+	commitAll(t, second, "change")
+	return first, second
+}
+
+// wantEpicCommit asserts the first repository gained one commit holding the task, a milestone and the epic spec, and is clean.
+func wantEpicCommit(t *testing.T, first string, before int) (taskID, milestone string) {
+	t.Helper()
+	if n := commitCount(t, first) - before; n != 1 {
+		t.Fatalf("first repository has %d new commits, want 1", n)
+	}
+	got := only(t, first)
+	ms := milestoneFiles(t, first)
+	epicIssue := issueLine(t, filepath.Join(first, siblingEpic))
+	if len(ms) != 1 || !strings.HasPrefix(filepath.Base(ms[0]), strings.TrimPrefix(epicIssue, ".#")+" - ") || !strings.HasPrefix(epicIssue, ".#m-") {
+		t.Fatalf("epic issue %q, milestones %v", epicIssue, ms)
+	}
+	want := []string{siblingEpic}
+	for _, f := range append([]string{ms[0]}, taskPaths(t, first, got.ID)...) {
+		rel, _ := filepath.Rel(first, f)
+		want = append(want, rel)
+	}
+	slices.Sort(want)
+	if files := strings.Split(testtool.Git(t, first, "show", "--name-only", "--format=", "HEAD"), "\n"); !slices.Equal(files, want) {
+		t.Fatalf("commit holds %v, want %v", files, want)
+	}
+	if shown := testtool.Git(t, first, "show", "HEAD:"+siblingEpic); !strings.Contains(shown, "issue: "+epicIssue) {
+		t.Fatalf("epic spec on the commit: %s", shown)
+	}
+	if st := testtool.Git(t, first, "status", "--porcelain"); st != "" {
+		t.Fatalf("first not clean: %s", st)
+	}
+	return got.ID, epicIssue
+}
+
+func TestSyncCommitsSiblingEpicMilestone(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	for name, issue := range map[string]string{"empty issue": "", "deleted milestone": " .#m-7"} {
+		t.Run(name, func(t *testing.T) {
+			first, second := siblingLayout(t, issue)
+			before, beforeSecond := commitCount(t, first), commitCount(t, second)
+
+			rpir(t, second, "tracker", "sync")
+
+			id, _ := wantEpicCommit(t, first, before)
+			if n := commitCount(t, second) - beforeSecond; n != 1 {
+				t.Fatalf("second repository has %d new commits, want 1", n)
+			}
+			if v := issueLine(t, filepath.Join(second, alphaSpec)); v != "../first#"+id {
+				t.Fatalf("change issue %q, task %s", v, id)
+			}
+			if files := testtool.Git(t, second, "show", "--name-only", "--format=", "HEAD"); files != alphaSpec {
+				t.Fatalf("second commit holds %q", files)
+			}
+			if st := testtool.Git(t, second, "status", "--porcelain"); st != "" {
+				t.Fatalf("second not clean: %s", st)
+			}
+		})
+	}
+}
+
+func TestTrackerCommitCarriesNewEpicMilestone(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	first, second := siblingLayout(t, "")
+	before := commitCount(t, first)
+
+	rpir(t, second, "change", "create", alpha)
+	rpir(t, second, "tracker", "commit", "rpir/changes/"+alpha, "plan: x")
+
+	wantEpicCommit(t, first, before)
+}

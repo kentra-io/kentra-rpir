@@ -14,8 +14,11 @@
 # 3. With `tracker: backlog` in rpir/config.yaml and `status: planned` in the
 #    change's spec, reads the spec's `issue:` (<repo>#<task id>). For `.#<id>`
 #    the task file backlog/tasks/<id> - *.md joins the extra paths, so one
-#    commit holds the change folder and the task file. For another repository
-#    step 5 commits the task file there.
+#    commit holds the change folder and the task file; with `epic: .#<folder>`
+#    in the spec, the epic's spec and its milestone file backlog/milestones/
+#    <m-N> - *.md (from the epic's `issue: .#<m-N>`) join too when git shows
+#    them modified or untracked. For another repository step 5 commits the
+#    task file, and its epic's spec and milestone, there.
 # 4. Runs `git add -- <change folder> <extra paths>`, capturing stderr. If
 #    stderr contains "embedded git repository", resets the same paths, warns
 #    and exits 1. Then runs `git commit -m <message> -- <change folder>
@@ -74,6 +77,22 @@ if [ -f "$cfg" ] && [ -f "$change/spec.md" ] &&
       id=$(printf '%s' "${issue#*#}" | tr '[:upper:]' '[:lower:]')
       task=$(find backlog/tasks -maxdepth 1 -type f -iname "$id - *.md" 2>/dev/null | head -n 1)
       [ -n "$task" ] && set -- "$@" "$task"
+      epic=$(sed -n 's/^epic:[[:space:]]*//p' "$change/spec.md" | head -n 1 | tr -d "\"'")
+      case "$epic" in
+        .#?*)
+          epic_spec="rpir/changes/${epic#*#}/spec.md"
+          if [ -f "$epic_spec" ]; then
+            [ -n "$(git status --porcelain -- "$epic_spec")" ] && set -- "$@" "$epic_spec"
+            mid=$(sed -n 's/^issue:[[:space:]]*//p' "$epic_spec" | head -n 1 | tr -d "\"'")
+            case "$mid" in
+              .#m-*)
+                ms=$(find backlog/milestones -maxdepth 1 -type f -name "${mid#*#} - *.md" 2>/dev/null | head -n 1)
+                [ -n "$ms" ] && [ -n "$(git status --porcelain -- "$ms")" ] && set -- "$@" "$ms"
+                ;;
+            esac
+          fi
+          ;;
+      esac
       ;;
     ?*#?*) other_board=1 ;;
   esac

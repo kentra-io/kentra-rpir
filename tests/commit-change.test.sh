@@ -139,6 +139,27 @@ check "Backlog.md task in the plan commit: one commit holds the change folder an
 rpir/changes/2026-10-11-demo/spec.md"
 check "Backlog.md task in the plan commit: no second commit" test "$(commits "$own/repo")" -eq $((before + 1))
 
+epicfix="$root/epicfix"
+mkfix "$epicfix" ".#TASK-1"
+mkdir -p "$epicfix/repo/rpir/changes/2026-10-10-epic" "$epicfix/repo/backlog/milestones"
+printf -- '---\ntitle: Epic\ntype: epic\nissue:\n---\n' > "$epicfix/repo/rpir/changes/2026-10-10-epic/spec.md"
+git -C "$epicfix/repo" add -A && git -C "$epicfix/repo" commit -q -m epic
+printf -- '---\ntitle: Demo\nstatus: planned\nepic: .#2026-10-10-epic\nissue: .#TASK-1\n---\n' > "$epicfix/repo/rpir/changes/2026-10-11-demo/spec.md"
+printf -- '---\ntitle: Epic\ntype: epic\nissue: .#m-1\n---\n' > "$epicfix/repo/rpir/changes/2026-10-10-epic/spec.md"
+echo "task" > "$epicfix/repo/backlog/tasks/task-1 - Demo.md"
+echo "milestone" > "$epicfix/repo/backlog/milestones/m-1 - e.md"
+before=$(commits "$epicfix/repo")
+(cd "$epicfix/repo" && sh "$script" rpir/changes/2026-10-11-demo "plan demo") >/dev/null 2>&1
+rc9=$?
+check "Backlog.md task and its epic's milestone in the plan commit: exits 0" test "$rc9" -eq 0
+check "Backlog.md task and its epic's milestone in the plan commit: one commit holds the change, task, epic spec and milestone" \
+  test "$(git -C "$epicfix/repo" show --name-only --pretty=format: HEAD | sed '/^$/d')" = "backlog/milestones/m-1 - e.md
+backlog/tasks/task-1 - Demo.md
+rpir/changes/2026-10-10-epic/spec.md
+rpir/changes/2026-10-11-demo/spec.md"
+check "Backlog.md task and its epic's milestone in the plan commit: no second commit" test "$(commits "$epicfix/repo")" -eq $((before + 1))
+check "Backlog.md task and its epic's milestone in the plan commit: the repository is clean" test -z "$(git -C "$epicfix/repo" status --porcelain)"
+
 if command -v go >/dev/null 2>&1; then
   mkdir -p "$root/bin"
   (cd "$here/cli" && go build -o "$root/bin/rpir" ./cmd/rpir)

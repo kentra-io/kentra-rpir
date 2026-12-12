@@ -265,8 +265,13 @@ func (c *ctx) cancel(rel, message string) error {
 			if err != nil {
 				tracker.Warn(err)
 			} else if file != "" && board == c.root {
-				f, _ := filepath.Rel(c.root, file)
-				files, joint = append(files, f), true
+				joint = true
+				// the projection edits the task only after this, so the task file is added whether or not it is modified yet
+				_, boundary, _ := tracker.BoundaryFiles(c.root, rel)
+				for _, f := range slices.Compact(slices.Sorted(slices.Values(append(boundary, file)))) {
+					f, _ = filepath.Rel(c.root, f)
+					files = append(files, f)
+				}
 			} else {
 				other = file != ""
 			}

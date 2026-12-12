@@ -59,6 +59,9 @@ title from `rpir show`). It commits the status and the change folder,
 including review's uncommitted `## Review` rows, on the integration branch
 (re-creating its worktree if needed) and pushes when there is a remote. In
 untracked mode rpir writes the status in place and nothing is committed.
+With `tracker: backlog`, `rpir change status` and `rpir change cancel` also
+commit the Backlog.md task file, on its board's main checkout, never on an
+integration branch; the skill runs no `rpir tracker` command for it.
 
 - Not merged: main's spec stays `planned` until the user merges.
 - Merged: tell the user in one line that the integration branch is already

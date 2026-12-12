@@ -109,5 +109,91 @@ rc6=$?
 check "a non-git directory exits 0" test "$rc6" -eq 0
 check "a non-git directory prints the untracked-mode line" test "$out6" = "kentra-rpir: untracked mode (not a git work tree); nothing committed"
 
+# 6. The Backlog.md task rides the plan commit when the change is planned.
+mkfix() { # mkfix <dir> <issue>: a planned change whose spec names <issue>, and a task file for TASK-1
+  mkdir -p "$1/repo/rpir/changes/2026-10-11-demo" "$1/repo/backlog/tasks" "$1/sib/backlog/tasks"
+  for r in repo sib; do
+    git -C "$1/$r" init -q
+    git -C "$1/$r" config user.email test@example.com
+    git -C "$1/$r" config user.name "Test User"
+  done
+  echo "tracker: backlog" > "$1/repo/rpir/config.yaml"
+  echo "other" > "$1/sib/other.txt"
+  : > "$1/sib/backlog/config.yml"
+  git -C "$1/repo" add -A && git -C "$1/repo" commit -q -m init
+  git -C "$1/sib" add -A && git -C "$1/sib" commit -q -m init
+  printf -- '---\ntitle: Demo\nstatus: planned\nissue: %s\n---\n' "$2" > "$1/repo/rpir/changes/2026-10-11-demo/spec.md"
+}
+commits() { git -C "$1" rev-list --count HEAD; }
+
+own="$root/own"
+mkfix "$own" ".#TASK-1"
+echo "task" > "$own/repo/backlog/tasks/task-1 - Demo.md"
+before=$(commits "$own/repo")
+(cd "$own/repo" && sh "$script" rpir/changes/2026-10-11-demo "plan demo") >/dev/null 2>&1
+rc7=$?
+files7=$(git -C "$own/repo" show --name-only --pretty=format: HEAD | sed '/^$/d')
+check "Backlog.md task in the plan commit: exits 0" test "$rc7" -eq 0
+check "Backlog.md task in the plan commit: one commit holds the change folder and the task file" \
+  test "$files7" = "backlog/tasks/task-1 - Demo.md
+rpir/changes/2026-10-11-demo/spec.md"
+check "Backlog.md task in the plan commit: no second commit" test "$(commits "$own/repo")" -eq $((before + 1))
+
+epicfix="$root/epicfix"
+mkfix "$epicfix" ".#TASK-1"
+mkdir -p "$epicfix/repo/rpir/changes/2026-10-10-epic" "$epicfix/repo/backlog/milestones"
+printf -- '---\ntitle: Epic\ntype: epic\nissue:\n---\n' > "$epicfix/repo/rpir/changes/2026-10-10-epic/spec.md"
+git -C "$epicfix/repo" add -A && git -C "$epicfix/repo" commit -q -m epic
+printf -- '---\ntitle: Demo\nstatus: planned\nepic: .#2026-10-10-epic\nissue: .#TASK-1\n---\n' > "$epicfix/repo/rpir/changes/2026-10-11-demo/spec.md"
+printf -- '---\ntitle: Epic\ntype: epic\nissue: .#m-1\n---\n' > "$epicfix/repo/rpir/changes/2026-10-10-epic/spec.md"
+echo "task" > "$epicfix/repo/backlog/tasks/task-1 - Demo.md"
+echo "milestone" > "$epicfix/repo/backlog/milestones/m-1 - e.md"
+before=$(commits "$epicfix/repo")
+(cd "$epicfix/repo" && sh "$script" rpir/changes/2026-10-11-demo "plan demo") >/dev/null 2>&1
+rc9=$?
+check "Backlog.md task and its epic's milestone in the plan commit: exits 0" test "$rc9" -eq 0
+check "Backlog.md task and its epic's milestone in the plan commit: one commit holds the change, task, epic spec and milestone" \
+  test "$(git -C "$epicfix/repo" show --name-only --pretty=format: HEAD | sed '/^$/d')" = "backlog/milestones/m-1 - e.md
+backlog/tasks/task-1 - Demo.md
+rpir/changes/2026-10-10-epic/spec.md
+rpir/changes/2026-10-11-demo/spec.md"
+check "Backlog.md task and its epic's milestone in the plan commit: no second commit" test "$(commits "$epicfix/repo")" -eq $((before + 1))
+check "Backlog.md task and its epic's milestone in the plan commit: the repository is clean" test -z "$(git -C "$epicfix/repo" status --porcelain)"
+
+if command -v go >/dev/null 2>&1; then
+  mkdir -p "$root/bin"
+  (cd "$here/cli" && go build -o "$root/bin/rpir" ./cmd/rpir)
+  sibfix="$root/sibfix"
+  mkfix "$sibfix" "../sib#TASK-1"
+  mkdir -p "$sibfix/sib/rpir/changes/2026-10-01-ep" "$sibfix/sib/backlog/milestones"
+  printf -- '---\ntitle: Demo epic\ntype: epic\nstatus: planned\nissue: .#m-1\n---\n' > "$sibfix/sib/rpir/changes/2026-10-01-ep/spec.md"
+  printf -- '---\nid: m-1\ntitle: Demo epic\n---\n' > "$sibfix/sib/backlog/milestones/m-1 - demo-epic.md"
+  git -C "$sibfix/sib" add -A && git -C "$sibfix/sib" commit -q -m epic
+  printf -- '---\ntitle: Demo\nstatus: planned\nepic: ../sib#2026-10-01-ep\nissue: ../sib#TASK-1\n---\n' > "$sibfix/repo/rpir/changes/2026-10-11-demo/spec.md"
+  echo "task" > "$sibfix/sib/backlog/tasks/task-1 - Demo.md"
+  echo "changed" >> "$sibfix/sib/other.txt"
+  before_repo=$(commits "$sibfix/repo")
+  before_sib=$(commits "$sibfix/sib")
+  (cd "$sibfix/repo" && PATH="$root/bin:$PATH" sh "$script" rpir/changes/2026-10-11-demo "plan demo") >/dev/null 2>&1
+  rc8=$?
+  check "Backlog.md task committed in its repository: exits 0" test "$rc8" -eq 0
+  check "Backlog.md task committed in its repository: the change's repository has the change-folder commit" \
+    test "$(commits "$sibfix/repo")" -eq $((before_repo + 1))
+  check "Backlog.md task committed in its repository: the change's repository commit holds the change folder" \
+    test "$(git -C "$sibfix/repo" show --name-only --pretty=format: HEAD | sed '/^$/d')" = "rpir/changes/2026-10-11-demo/spec.md"
+  check "Backlog.md task committed in its repository: the sibling has one new commit" \
+    test "$(commits "$sibfix/sib")" -eq $((before_sib + 1))
+  check "Backlog.md task committed in its repository: that commit holds only the task file" \
+    test "$(git -C "$sibfix/sib" show --name-only --pretty=format: HEAD | sed '/^$/d')" = "backlog/tasks/task-1 - Demo.md"
+  check "Backlog.md task committed in its repository: the other file stays modified" \
+    test "$(git -C "$sibfix/sib" status --porcelain)" = " M other.txt"
+  check "Backlog.md task committed in its repository: the committed epic spec and milestone are untouched" \
+    test "$(git -C "$sibfix/sib" show --name-only --pretty=format: HEAD | grep -c -e epic -e milestones)" -eq 0
+elif [ -n "${RPIR_REQUIRE_TOOLS:-}" ]; then
+  check "Backlog.md task committed in its repository: go is installed" false
+else
+  echo "skipping Backlog.md task committed in its repository: go not found"
+fi
+
 [ "$fails" -eq 0 ] && echo "all commit-change tests passed"
 exit "$fails"

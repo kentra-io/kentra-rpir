@@ -22,6 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - run: npm install -g backlog.md@1.57.4
       - uses: actions/setup-go@v6
         with:
           go-version: '1.24'

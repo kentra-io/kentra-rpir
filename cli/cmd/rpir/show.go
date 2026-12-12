@@ -53,7 +53,11 @@ func cmdShow(c *ctx, args []string) error {
 	}
 	fmt.Printf("change: %s\ntitle: %s\nstatus: %s\nstep: %s\n", s.Change, s.Title, s.Status, s.Step)
 	if epic != "" {
-		fmt.Printf("epic: %s %s\n", epic, epicOf(c.root, epic))
+		desc := epicOf(c.root, epic)
+		fmt.Printf("epic: %s %s\n", epic, desc)
+		if desc == missing {
+			fmt.Fprintf(os.Stderr, "rpir: warning: epic %s not found; its Backlog.md task goes on the change's own board\n", epic)
+		}
 	}
 	if held != nil {
 		fmt.Printf("claim: %s for %s, %s ago\n", held.Label, held.Stage, claim.Age(held.At))

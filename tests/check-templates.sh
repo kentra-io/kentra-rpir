@@ -5,7 +5,7 @@
 # templates/user-config.yaml, that the selfReview section holds the audit default,
 # and that the self-review reviewer prompt holds its slots.
 # Also checks that plugin.json's version is at least 0.7.0 (semver compare).
-# Usage: sh tests/check-templates.sh [--hooks <hooks.json> | --config <yaml file> | --user-config <yaml file> | --prompt <file> | --version <plugin.json>]
+# Usage: sh tests/check-templates.sh [--hooks <hooks.json> | --config <yaml file> | --user-config <yaml file> | --prompt <file> | --tracker <yaml file> | --version <plugin.json>]
 #   no argument: checks hooks/hooks.json, the config keys and the reviewer
 #   prompt's slots, fails while docs/retro-backlog.md exists, and self-tests
 #   that a missing or unguarded hook, a missing key or a missing slot fails.
@@ -111,6 +111,15 @@ EOT
   return $rc
 }
 
+check_tracker() { # check_tracker <yaml file>
+  if grep -E '^tracker:.*#.*backlog' "$1" >/dev/null; then
+    echo "ok   - the tracker comment lists backlog"
+    return 0
+  fi
+  echo "FAIL - the tracker comment in $1 does not list backlog"
+  return 1
+}
+
 min_version=0.7.0
 
 check_version() { # check_version <plugin.json>
@@ -128,6 +137,11 @@ check_version() { # check_version <plugin.json>
 
 if [ "${1:-}" = "--version" ]; then
   check_version "${2:?usage: check-templates.sh --version <plugin.json>}"
+  exit $?
+fi
+
+if [ "${1:-}" = "--tracker" ]; then
+  check_tracker "${2:?usage: check-templates.sh --tracker <yaml file>}"
   exit $?
 fi
 
@@ -225,6 +239,16 @@ if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "FAIL - selfReview.reviewers has no
   echo "ok   - a config copy without the audit default fails and names it"
 else
   echo "FAIL - self-test: config copy without the audit default gave exit $rc: $out"
+  fails=1
+fi
+check_tracker "$config_file" || fails=1
+sed 's/ | backlog//' "$config_file" > "$tmp/no-backlog.yaml"
+out=$(sh tests/check-templates.sh --tracker "$tmp/no-backlog.yaml" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "FAIL - the tracker comment"; then
+  echo "ok   - a config copy whose tracker comment lacks backlog fails and says so"
+else
+  echo "FAIL - self-test: config copy without backlog in the tracker comment gave exit $rc: $out"
   fails=1
 fi
 self_test_config --user-config "$user_config_file" "$user_config_keys" user-config

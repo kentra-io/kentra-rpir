@@ -12,6 +12,7 @@ import (
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
+	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
 )
 
 const specTemplate = `---
@@ -52,7 +53,11 @@ func cmdChange(c *ctx, args []string) error {
 	case "epic":
 		return c.linkEpic(rel, pos[1])
 	case "create":
-		return c.create(rel)
+		if err := c.create(rel); err != nil {
+			return err
+		}
+		c.createTask(rel)
+		return nil
 	case "status":
 		return c.setStatus(rel, pos[1], *message)
 	case "step":
@@ -141,7 +146,11 @@ func (c *ctx) setStatus(rel, to, message string) error {
 	if err := claim.CheckHolder(c.root, rel); err != nil {
 		return fail("%v", err)
 	}
-	return c.commitIn(wt, rel, slug, to, message)
+	if err := c.commitIn(wt, rel, slug, to, message); err != nil {
+		return err
+	}
+	c.trackerCommit(rel, message)
+	return nil
 }
 
 // commitIn commits the spec status in the integration worktree, appends the event, then pushes.
@@ -171,7 +180,7 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
 // integrationWorktree returns the worktree on rpir/<slug>, adding one when the branch exists; "" when none can be had.
 func (c *ctx) integrationWorktree(rel, slug string) (string, error) {
 	branch := "rpir/" + slug
-	if path, err := c.existingWorktree(slug); path != "" || err != nil {
+	if path, err := tracker.IntegrationWorktree(c.root, rel); path != "" || err != nil {
 		return path, err
 	}
 	wt := filepath.Join(c.root, ".worktrees", slug)
@@ -196,27 +205,6 @@ func (c *ctx) integrationWorktree(rel, slug string) (string, error) {
 		return "", err
 	}
 	return wt, nil
-}
-
-// existingWorktree returns the worktree already on rpir/<slug>; "" when there is none.
-func (c *ctx) existingWorktree(slug string) (string, error) {
-	list, err := c.git(c.root, "worktree", "list", "--porcelain")
-	if err != nil {
-		return "", err
-	}
-	for _, rec := range strings.Split(list, "\n\n") {
-		path, onBranch := "", false
-		for _, l := range strings.Split(rec, "\n") {
-			if p, ok := strings.CutPrefix(l, "worktree "); ok {
-				path = p
-			}
-			onBranch = onBranch || l == "branch refs/heads/rpir/"+slug
-		}
-		if onBranch {
-			return path, nil
-		}
-	}
-	return "", nil
 }
 
 func (c *ctx) excludeWorktrees() error {
@@ -262,17 +250,61 @@ func (c *ctx) cancel(rel, message string) error {
 			return err
 		}
 		if wt != "" {
-			return c.commitIn(wt, rel, slug, "cancelled", message)
+			if err := c.commitIn(wt, rel, slug, "cancelled", message); err != nil {
+				return err
+			}
+			c.trackerCommit(rel, message)
+			return nil
 		}
 		if err := spec.SetStatus(mainSpec, "cancelled"); err != nil {
 			return fail("%v", err)
 		}
-		if _, err := c.git(c.root, "add", "--", rel+"/spec.md"); err != nil {
+		files, joint, other := []string{rel + "/spec.md"}, false, false
+		if tracker.Enabled(c.root) {
+			board, file, err := tracker.TaskOf(c.root, rel)
+			if err != nil {
+				tracker.Warn(err)
+			} else if file != "" && board == c.root {
+				joint = true
+				// the projection edits the task only after this, so the task file is added whether or not it is modified yet
+				_, boundary, _ := tracker.BoundaryFiles(c.root, rel)
+				for _, f := range slices.Compact(slices.Sorted(slices.Values(append(boundary, file)))) {
+					f, _ = filepath.Rel(c.root, f)
+					files = append(files, f)
+				}
+			} else {
+				other = file != ""
+			}
+		}
+		record := func() error { return c.record(rel, "status-changed", map[string]any{"status": "cancelled"}) }
+		if joint {
+			if err := record(); err != nil {
+				return err
+			}
+		}
+		if _, err := c.git(c.root, append([]string{"add", "--"}, files...)...); err != nil {
 			return err
 		}
-		if _, err := c.git(c.root, "commit", "-m", message, "--", rel+"/spec.md"); err != nil {
+		if _, err := c.git(c.root, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
+			if joint {
+				return fail("%s is cancelled in its log, but the commit failed: %v; fix the cause, then run git commit -m '%s' -- %s and push", rel, err, message, strings.Join(files, " "))
+			}
 			return err
 		}
+		if joint && project.HasRemote(c.root) {
+			if err := tracker.Push(c.root); err != nil {
+				tracker.Warn(fmt.Errorf("committed the cancel of %s but the push failed; it stays local: %v", rel, err))
+			}
+		}
+		if !joint {
+			if err := record(); err != nil {
+				return err
+			}
+		}
+		if other {
+			c.trackerCommit(rel, message)
+		}
+		return nil
 	} else if err := spec.SetStatus(mainSpec, "cancelled"); err != nil {
 		return fail("%v", err)
 	}

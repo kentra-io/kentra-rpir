@@ -8,14 +8,17 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
+	"github.com/kentra-io/kentra-rpir/cli/internal/state"
+	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
 )
 
 var version = "dev"
 
-const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ... | claim take|release|list ... | hook subagent-start|subagent-stop|post-tool-use"
+const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ... | claim take|release|list ... | tracker init|link|commit|sync ... | hook subagent-start|subagent-stop|post-tool-use"
 
 type cliErr struct {
 	code int
@@ -34,6 +37,16 @@ type ctx struct {
 }
 
 func main() {
+	state.AfterWrite = func(dir string, s state.State) {
+		suffix := string(filepath.Separator) + filepath.Join(filepath.FromSlash(s.Change), ".local")
+		root, ok := strings.CutSuffix(dir, suffix)
+		if !ok {
+			return
+		}
+		if err := tracker.Project(root, s); err != nil {
+			tracker.Warn(err)
+		}
+	}
 	err := run(os.Args[1:])
 	if err == nil {
 		return
@@ -86,6 +99,8 @@ func run(args []string) error {
 		fn = cmdAgent
 	case "claim":
 		fn = cmdClaim
+	case "tracker":
+		fn = cmdTracker
 	default:
 		return usage("unknown command %q", cmd)
 	}

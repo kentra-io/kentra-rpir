@@ -140,12 +140,20 @@ func TestStatusAddsIntegrationWorktree(t *testing.T) {
 
 func TestCancelCommitsOnlyTheSpec(t *testing.T) {
 	gitSetup(t)
-	const one, two = "2026-12-01-one", "2026-12-01-two"
-	work, _ := newRepo(t, false)
+	const one, two, three = "2026-12-01-one", "2026-12-01-two", "2026-12-01-three"
+	work, bare := newRepo(t, true)
 	writeSpec(t, work, one, "planned")
 	writeSpec(t, work, two, "planned")
+	writeSpec(t, work, three, "planned")
 	commitAll(t, work, "plans")
+	testtool.Git(t, work, "push", "-q", "origin", "main")
 	testtool.Git(t, work, "worktree", "add", "-q", "-b", "rpir/two", ".worktrees/two")
+	testtool.Git(t, work, "checkout", "-q", "-b", "rpir/three")
+	writeSpec(t, work, three, "implementing")
+	commitAll(t, work, "implementing")
+	testtool.Git(t, work, "push", "-q", "origin", "rpir/three")
+	testtool.Git(t, work, "checkout", "-q", "main")
+	testtool.Git(t, work, "branch", "-q", "-D", "rpir/three")
 	mustRun(t, work, "change", "status", two, "implementing")
 	write(t, filepath.Join(work, "other.txt"), "two\n")
 
@@ -172,6 +180,60 @@ func TestCancelCommitsOnlyTheSpec(t *testing.T) {
 	}
 	if !strings.Contains(read(t, filepath.Join(work, "rpir/changes", two, "spec.md")), "status: planned") {
 		t.Fatal("main spec of the second change changed")
+	}
+
+	mainHead := testtool.Git(t, work, "rev-parse", "main")
+	mustRun(t, work, "change", "cancel", three)
+	wt := filepath.Join(work, ".worktrees", "three")
+	if got := testtool.Git(t, wt, "log", "-1", "--format=%s"); got != "cancel: "+three {
+		t.Fatalf("remote-only branch commit %q", got)
+	}
+	if testtool.Git(t, bare, "rev-parse", "rpir/three") != testtool.Git(t, wt, "rev-parse", "HEAD") {
+		t.Fatal("origin lags")
+	}
+	if testtool.Git(t, work, "rev-parse", "main") != mainHead ||
+		!strings.Contains(read(t, filepath.Join(work, "rpir/changes", three, "spec.md")), "status: planned") {
+		t.Fatal("main moved or its spec changed for the remote-only change")
+	}
+}
+
+func TestCreateWritesSpecWhenMissing(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "rpir/changes/.keep"), "")
+	mustRun(t, dir, "change", "create", "2026-12-01-new")
+	if !strings.Contains(read(t, filepath.Join(dir, "rpir/changes/2026-12-01-new/spec.md")), "status: draft") {
+		t.Fatal("spec not written at draft")
+	}
+	if !strings.Contains(mustRun(t, dir, "show", "2026-12-01-new"), "status: draft") {
+		t.Fatal("state not draft")
+	}
+}
+
+func TestCreateImportsExistingSpec(t *testing.T) {
+	dir := t.TempDir()
+	const name = "2026-12-01-old"
+	writeSpec(t, dir, name, "planned")
+	specPath := filepath.Join(dir, "rpir/changes", name, "spec.md")
+	before := read(t, specPath)
+	mustRun(t, dir, "change", "create", name)
+	if read(t, specPath) != before {
+		t.Fatal("spec bytes changed")
+	}
+	log := read(t, filepath.Join(dir, "rpir/changes", name, ".local/events.jsonl"))
+	if first, _, _ := strings.Cut(log, "\n"); !strings.Contains(first, `"event":"change-imported"`) {
+		t.Fatalf("first event: %s", first)
+	}
+	if !strings.Contains(mustRun(t, dir, "show", name), "status: planned") {
+		t.Fatal("state not planned")
+	}
+}
+
+func TestCreateRefusesWhenLogExists(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "rpir/changes/.keep"), "")
+	mustRun(t, dir, "change", "create", "2026-12-01-new")
+	if _, _, code := testtool.Run(t, dir, "change", "create", "2026-12-01-new"); code != 1 {
+		t.Fatalf("exit %d", code)
 	}
 }
 

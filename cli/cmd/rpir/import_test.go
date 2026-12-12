@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
@@ -86,5 +88,32 @@ func TestStaleRemoteBranchIgnored(t *testing.T) {
 	}
 	if testtool.Git(t, c, "rev-list", "--all", "--count") != n {
 		t.Fatal("commits changed")
+	}
+}
+
+func TestConcurrentRecordsKeepStateCurrent(t *testing.T) {
+	dir := t.TempDir()
+	const name = "2026-12-01-busy"
+	write(t, filepath.Join(dir, "rpir/changes/.keep"), "")
+	mustRun(t, dir, "change", "create", name)
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(step string) {
+			defer wg.Done()
+			if _, errOut, code := testtool.Run(t, dir, "change", "step", name, step); code != 0 {
+				t.Errorf("step %s: exit %d: %s", step, code, errOut)
+			}
+		}([]string{"milestones", "report", "self-review"}[i%3])
+	}
+	wg.Wait()
+	statePath := filepath.Join(dir, "rpir/changes", name, ".local/state.json")
+	before := []byte(read(t, statePath))
+	mustRun(t, dir, "state", "rebuild", name)
+	if !bytes.Equal(before, []byte(read(t, statePath))) {
+		t.Fatal("state.json lacked an event")
+	}
+	if n := strings.Count(read(t, filepath.Join(dir, "rpir/changes", name, ".local/events.jsonl")), "\n"); n != 21 {
+		t.Fatalf("log has %d lines", n)
 	}
 }

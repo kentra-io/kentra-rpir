@@ -75,12 +75,12 @@ func (c *ctx) create(rel string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if _, err := os.Stat(path); err != nil {
-		if err := os.WriteFile(path, []byte(fmt.Sprintf(specTemplate, project.Slug(rel))), 0o644); err != nil {
-			return err
-		}
-	} else if err := spec.SetStatus(path, "draft"); err != nil {
-		return fail("%v", err)
+	if _, err := os.Stat(path); err == nil {
+		_, err := c.load(rel)
+		return err
+	}
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(specTemplate, project.Slug(rel))), 0o644); err != nil {
+		return err
 	}
 	fm, err := spec.ReadFrontMatter(path)
 	if err != nil {
@@ -127,7 +127,7 @@ func (c *ctx) setStatus(rel, to, message string) error {
 		return c.record(rel, "status-changed", map[string]any{"status": to})
 	}
 	slug := project.Slug(rel)
-	wt, err := c.integrationWorktree(rel, slug, true)
+	wt, err := c.integrationWorktree(rel, slug)
 	if err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
 }
 
 // integrationWorktree returns the worktree on rpir/<slug>, adding one when the branch exists; "" when none can be had.
-func (c *ctx) integrationWorktree(rel, slug string, remote bool) (string, error) {
+func (c *ctx) integrationWorktree(rel, slug string) (string, error) {
 	branch := "rpir/" + slug
 	if path, err := c.existingWorktree(slug); path != "" || err != nil {
 		return path, err
@@ -174,7 +174,7 @@ func (c *ctx) integrationWorktree(rel, slug string, remote bool) (string, error)
 	var add []string
 	if _, err := c.git(c.root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		add = []string{"worktree", "add", wt, branch}
-	} else if remote && project.HasRemote(c.root) {
+	} else if project.HasRemote(c.root) {
 		c.fetch()
 		if _, err := c.git(c.root, "cat-file", "-e", "origin/"+branch+":"+rel); err != nil {
 			return "", nil
@@ -250,7 +250,7 @@ func (c *ctx) cancel(rel, message string) error {
 	mainSpec := filepath.Join(c.root, rel, "spec.md")
 	if !project.Untracked(c.root) {
 		slug := project.Slug(rel)
-		wt, err := c.integrationWorktree(rel, slug, false)
+		wt, err := c.integrationWorktree(rel, slug)
 		if err != nil {
 			return err
 		}

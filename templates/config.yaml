@@ -28,6 +28,9 @@ implement:
   branchPrefix: rpir/
   openPullRequest: true             # only when the remote is GitHub and gh is authenticated
   push: true                        # false: the stages commit locally and push only when the user asks
-audit:                              # a skill run in the background on each repository after implement; wins over the user config's audit
+selfReview:
+  reviewers:                        # each { skill: <name> } or { agent: <subagent type> }, plus args; run on every repository after implement; the project's list wins over this default
+    - { skill: "{{audit.skill}}", args: "{{audit.args}}" }   # the audit below (or the user config's); skipped while audit.skill is empty
+audit:                              # the default self-review reviewer; wins over the user config's audit
   skill: ""                         # e.g. ponytail:ponytail-audit; empty for none
   args: ""                          # may use {{worktree}}, {{base}} and {{head}}, filled per repository

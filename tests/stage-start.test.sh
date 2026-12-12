@@ -18,6 +18,26 @@ export XDG_CONFIG_HOME="$root/xdg"
 mkdir -p "$XDG_CONFIG_HOME/kentra-rpir"
 echo "plugin: {}" > "$XDG_CONFIG_HOME/kentra-rpir/config.yaml"
 
+# An rpir stub on PATH; behaviour comes from RPIR_STUB_* variables, calls are logged to $RPIR_STUB_LOG.
+stubdir="$root/stub"
+mkdir -p "$stubdir"
+cat > "$stubdir/rpir" <<'EOS'
+#!/bin/sh
+echo "$*" >> "$RPIR_STUB_LOG"
+case $1 in
+  --version) echo "rpir ${RPIR_STUB_VERSION:-0.8.0}" ;;
+  list) [ "${RPIR_STUB_LIST_RC:-0}" -eq 0 ] || { echo "${RPIR_STUB_LIST_ERR:-}" >&2; exit "$RPIR_STUB_LIST_RC"; } ;;
+  claim)
+    if [ "${RPIR_STUB_CLAIM_RC:-0}" -ne 0 ]; then echo "${RPIR_STUB_CLAIM_ERR:-}" >&2; exit "$RPIR_STUB_CLAIM_RC"; fi
+    echo "${RPIR_STUB_CLAIM_OUT:-taken}" ;;
+esac
+EOS
+chmod +x "$stubdir/rpir"
+export RPIR_STUB_LOG="$root/stub.log"
+: > "$RPIR_STUB_LOG"
+origpath=$PATH
+PATH="$stubdir:$origpath"
+
 # Old layout: exit 3, nothing written.
 old="$root/old"
 mkdir -p "$old/.kentra-rpir"
@@ -62,6 +82,73 @@ out=$(sh "$script" "$root/plain"); rc=$?
 checkeq "a missing user config exits 0" "$rc" "0"
 check "a missing user config prints user-config: missing" sh -c "printf '%s\n' \"\$1\" | grep -qx 'user-config: missing'" _ "$out"
 check "the instructions name the template" sh -c "printf '%s\n' \"\$1\" | grep -q 'templates/user-config.yaml'" _ "$out"
+
+check "the instructions ask the fifth question" sh -c "printf '%s\n' \"\$1\" | grep -q 'label for this machine'" _ "$out"
+
+# rpir version gate: a PATH of symlinks to the tools the script needs, with no rpir.
+norpir="$root/norpir"
+mkdir -p "$norpir"
+for t in sh cat grep sed git mktemp mv mkdir basename dirname tail rm; do
+  p=$(command -v "$t") && ln -sf "$p" "$norpir/$t"
+done
+gate="$root/gate"; mkdir "$gate"
+installline='kentra-rpir needs rpir 0.8.0 or later: brew install kentra-io/tap/rpir'
+out=$(PATH="$norpir" "$norpir/sh" "$script" "$gate"); rc=$?
+checkeq "rpir version gate: no rpir exits 3" "$rc" "3"
+checkeq "rpir version gate: no rpir prints the install line" "$out" "$installline"
+check "rpir version gate: nothing written" test ! -e "$gate/rpir"
+out=$(RPIR_STUB_VERSION=0.7.9 sh "$script" "$gate"); rc=$?
+checkeq "rpir version gate: 0.7.9 exits 3" "$rc" "3"
+checkeq "rpir version gate: 0.7.9 prints the install line" "$out" "$installline"
+for v in 0.8.0 0.10.0 1.0.0 dev; do
+  RPIR_STUB_VERSION=$v sh "$script" "$gate" >/dev/null; checkeq "rpir version gate: $v passes" "$?" "0"
+done
+
+# factory project needs tracking
+fac="$root/fac"; mkdir -p "$fac/rpir"
+printf 'project: fac\nfactory: true\ntracker: none\n' > "$fac/rpir/config.yaml"
+msg='rpir: factory: true needs tracker: backlog (it is "none")'
+out=$(RPIR_STUB_LIST_RC=1 RPIR_STUB_LIST_ERR="$msg" sh "$script" "$fac"); rc=$?
+checkeq "factory project needs tracking: stub exits 3" "$rc" "3"
+case $out in *tracker*) echo "ok   - factory project needs tracking: names tracker" ;; *) echo "FAIL - factory project needs tracking: names tracker (got [$out])"; fails=$((fails + 1)) ;; esac
+if command -v "${GO:-go}" >/dev/null 2>&1; then
+  mkdir -p "$root/realbin"
+  if (cd "$here/cli" && "${GO:-go}" build -o "$root/realbin/rpir" ./cmd/rpir); then
+    out=$(PATH="$root/realbin:$origpath" sh "$script" "$fac"); rc=$?
+    checkeq "factory project needs tracking: real rpir exits 3" "$rc" "3"
+    case $out in *tracker*) echo "ok   - factory project needs tracking: real rpir names tracker" ;; *) echo "FAIL - factory project needs tracking: real rpir names tracker (got [$out])"; fails=$((fails + 1)) ;; esac
+  else
+    echo "FAIL - factory project needs tracking: go build"; fails=$((fails + 1))
+  fi
+else
+  echo "skip - factory project needs tracking: real rpir: go not found"
+fi
+
+# stage needs the claim
+cproj="$root/cproj"; mkdir "$cproj"
+ch=rpir/changes/2026-01-01-x
+: > "$RPIR_STUB_LOG"
+out=$(RPIR_STUB_CLAIM_RC=1 RPIR_STUB_CLAIM_ERR="rpir: claimed by factory-1 for implement, 5m ago" sh "$script" "$cproj" --change "$ch" --stage implement); rc=$?
+checkeq "stage needs the claim: claimed elsewhere exits 3" "$rc" "3"
+case $out in *factory-1*) echo "ok   - stage needs the claim: names factory-1" ;; *) echo "FAIL - stage needs the claim: names factory-1 (got [$out])"; fails=$((fails + 1)) ;; esac
+out=$(sh "$script" "$cproj" --change "$ch" --stage implement); rc=$?
+checkeq "stage needs the claim: taken exits 0" "$rc" "0"
+check "stage needs the claim: prints claim: taken" sh -c "printf '%s\n' \"\$1\" | grep -qx 'claim: taken'" _ "$out"
+checkeq "stage needs the claim: both calls logged" "$(grep -c "^claim take $ch --stage implement\$" "$RPIR_STUB_LOG")" "2"
+
+# amend under a held claim
+: > "$RPIR_STUB_LOG"
+out=$(RPIR_STUB_CLAIM_OUT=held sh "$script" "$cproj" --change "$ch" --stage amend); rc=$?
+checkeq "amend under a held claim: exits 0" "$rc" "0"
+check "amend under a held claim: prints claim: held" sh -c "printf '%s\n' \"\$1\" | grep -qx 'claim: held'" _ "$out"
+check "amend under a held claim: no claim release" test "$(grep -c 'claim release' "$RPIR_STUB_LOG")" = 0
+out=$(RPIR_STUB_CLAIM_RC=1 RPIR_STUB_CLAIM_ERR="rpir: claimed by factory-1 for implement, 5m ago" sh "$script" "$cproj" --change "$ch" --stage amend); rc=$?
+checkeq "amend under a held claim: claimed elsewhere exits 3" "$rc" "3"
+case $out in *factory-1*) echo "ok   - amend under a held claim: names factory-1" ;; *) echo "FAIL - amend under a held claim: names factory-1 (got [$out])"; fails=$((fails + 1)) ;; esac
+
+# usage
+sh "$script" "$cproj" --change "$ch" >/dev/null 2>&1; checkeq "usage: --change without --stage exits 2" "$?" "2"
+sh "$script" "$cproj" --stage implement >/dev/null 2>&1; checkeq "usage: --stage without --change exits 2" "$?" "2"
 
 [ "$fails" -eq 0 ] && echo "all stage-start tests passed"
 exit "$fails"

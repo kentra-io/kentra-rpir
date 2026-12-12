@@ -2,23 +2,72 @@
 # stage-start.sh — every kentra-rpir stage (plan, implement, review, research)
 # runs this first. POSIX sh.
 #
-#   stage-start.sh <project root>
+#   stage-start.sh <project root> [--change <change> --stage <stage>]
+#
+# --change and --stage come together; the pair takes the change's claim.
+# Exit 2 on a usage error.
 #
 # Prints, in order:
 #   config: new | existing      rpir/config.yaml now holds the project id
 #   mode: tracked | untracked   untracked: root is no git work tree, rpir/ is gitignored,
 #                               or the config says track: false (warns when not ignored)
+#   claim: taken | held | skipping claims: no remote origin
+#                               only with --change; the stage releases the claim
+#                               only on "claim: taken". Never released here.
 #   user-config: <path>         or "user-config: missing" and instructions to follow
 #
-# Exit 3, writing nothing, when the project uses the old layout
-# (.kentra-rpir.yaml or .kentra-rpir/ without rpir/config.yaml).
+# Exit 3 when rpir is missing or older than $min_rpir (nothing is written), when the
+# project uses the old layout (.kentra-rpir.yaml or .kentra-rpir/ without
+# rpir/config.yaml; nothing written), when `rpir list` refuses the project (a factory
+# project without tracking), or when the change's claim is not available.
 set -u
 
-root="${1:-}"
-if [ -z "$root" ] || [ ! -d "$root" ]; then
-  echo "kentra-rpir: usage: stage-start.sh <project root>" >&2
+min_rpir=0.8.0
+usage() {
+  echo "kentra-rpir: usage: stage-start.sh <project root> [--change <change> --stage <stage>]" >&2
   exit 2
+}
+
+root="${1:-}"
+if [ -z "$root" ] || [ ! -d "$root" ]; then usage; fi
+shift
+change=
+stage=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --change) [ $# -ge 2 ] || usage; change=$2; shift 2 ;;
+    --stage) [ $# -ge 2 ] || usage; stage=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+if [ -z "$change" ] && [ -n "$stage" ]; then usage; fi
+if [ -n "$change" ] && [ -z "$stage" ]; then usage; fi
+
+install_line="kentra-rpir needs rpir $min_rpir or later: brew install kentra-io/tap/rpir"
+ver=$(rpir --version 2>/dev/null) || ver=
+ver=${ver#rpir }
+ok=0
+if [ "$ver" = dev ]; then
+  ok=1
+else
+  case $ver in
+    [0-9]*.[0-9]*.[0-9]*)
+      IFS=. read -r a b c <<EOV
+$ver
+EOV
+      IFS=. read -r ma mb mc <<EOV
+$min_rpir
+EOV
+      c=${c%%[!0-9]*}
+      if [ "$a" -gt "$ma" ] 2>/dev/null \
+        || { [ "$a" -eq "$ma" ] && [ "$b" -gt "$mb" ]; } 2>/dev/null \
+        || { [ "$a" -eq "$ma" ] && [ "$b" -eq "$mb" ] && [ "${c:-0}" -ge "$mc" ]; } 2>/dev/null; then
+        ok=1
+      fi ;;
+  esac
 fi
+if [ "$ok" -ne 1 ]; then echo "$install_line"; exit 3; fi
+
 here=$(cd "$(dirname "$0")" && pwd)
 config="$root/rpir/config.yaml"
 
@@ -50,6 +99,19 @@ else
   echo "mode: tracked"
 fi
 
+if ! err=$(cd "$root" && rpir list 2>&1 >/dev/null); then
+  echo "$err"
+  exit 3
+fi
+
+if [ -n "$change" ]; then
+  if ! out=$(cd "$root" && rpir claim take "$change" --stage "$stage" 2>&1); then
+    echo "$out"
+    exit 3
+  fi
+  echo "claim: $(printf '%s\n' "$out" | tail -n 1)"
+fi
+
 user_config="${XDG_CONFIG_HOME:-$HOME/.config}/kentra-rpir/config.yaml"
 if [ -f "$user_config" ]; then
   echo "user-config: $user_config"
@@ -61,6 +123,7 @@ Set up the user config before going on. Ask the user these questions in one mess
 2. Nudge about plugin findings at session start? Default no.
 3. The path of the plugin source. Ask only when the answer to 2 is yes.
 4. A default audit skill, e.g. ponytail:ponytail-audit? Default none.
+5. A label for this machine, for claims, such as factory-1 or workstation (never a hostname or username)? Default none.
 Then write $user_config from $here/../templates/user-config.yaml, with the answers in place of the defaults.
 EOT
 fi

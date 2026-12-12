@@ -9,10 +9,17 @@ check() { # check <description> <command...>
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rpir-demo-test.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+bin=$(mktemp -d "${TMPDIR:-/tmp}/rpir-demo-bin.XXXXXX")
+trap 'rm -rf "$tmp" "$bin"' EXIT
 tmp=$(cd "$tmp" && pwd)
 project="$tmp/project"
 plan="$project/rpir/changes/2026-10-16-demo-diamond/plan.yaml"
+
+go=${GO:-go}
+if command -v "$go" >/dev/null 2>&1; then
+  (cd "$here/cli" && "$go" build -o "$bin/rpir" ./cmd/rpir) || { echo "demo.test.sh: go build failed"; exit 1; }
+  PATH="$bin:$PATH"
+fi
 
 out=$(sh "$here/tests/demo/run-demo.sh" "$tmp" --print-only 2>&1)
 check "run-demo.sh exits 0" test $? -eq 0
@@ -43,6 +50,18 @@ check "no pull request" grep -qF 'openPullRequest: false' "$cfg"
 check "four milestones" test "$(grep -c '^  - number:' "$plan")" = 4
 check "two depend on alpha" test "$(grep -c 'depends-on: \[alpha\]' "$plan")" = 2
 check "delta joins beta and gamma" grep -qF 'depends-on: [beta, gamma]' "$plan"
+
+if command -v "$go" >/dev/null 2>&1; then
+  change=rpir/changes/2026-10-16-demo-diamond
+  shown=$(cd "$project" && rpir show "$change"); rc=$?
+  check "demo change has a log: show exits 0" test "$rc" -eq 0
+  check "demo change has a log: show says planned" sh -c 'printf "%s\n" "$1" | grep -q "status: planned"' _ "$shown"
+  check "demo change has a log: spec still planned" grep -qx 'status: planned' "$spec"
+  check "demo change has a log: events.jsonl exists" test -f "$project/$change/.local/events.jsonl"
+  check "demo change has a log: list works with the epic" sh -c 'cd "$1" && rpir list' _ "$project"
+else
+  echo "skip - demo change has a log: go not found"
+fi
 
 # With no directory, a new temporary one is made.
 dout=$(sh "$here/tests/demo/run-demo.sh" --print-only 2>&1)

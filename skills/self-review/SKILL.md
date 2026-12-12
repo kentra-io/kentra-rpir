@@ -38,6 +38,10 @@ implementing: the change stays `implementing` until every finding is settled.
      folder happens and `rpir` edits main's spec uncommitted; say so in one
      line.
    - Remember whether it printed `claim: taken`.
+   - Record `<main root>` = `git rev-parse --show-toplevel`, before moving into
+     a worktree, and register this session:
+     `mkdir -p "<main root>/<change>/.local" && echo "${CLAUDE_SESSION_ID} implement" >> "<main root>/<change>/.local/sessions"`.
+     Invoked from implement, its registration covers it.
 3. Run `rpir change step <change> self-review`. Done when `rpir show` reports
    that step.
 

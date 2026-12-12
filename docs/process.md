@@ -1014,7 +1014,7 @@ Complete closes a change in review: `done`, the retro, and the cleanup.
 
 1. **Done.** `rpir change status <change> done` commits the change folder,
    including review's rows, as `complete: <title>` on the integration branch
-   and pushes it. Main's spec stays `planned` until the user merges. `done`
+   and pushes it. Main's spec stays `planned` until the user merges; a branch already merged gets `done` on main too. `done`
    stands whatever the retro's outcome.
 2. **Retro.** The skill launches the `kentra-rpir:spec-retro` workflow in the
    background, with the change's sessions from `sessions.sh list`, the planning

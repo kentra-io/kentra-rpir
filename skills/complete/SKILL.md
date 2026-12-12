@@ -48,12 +48,28 @@ records its findings; the user decides improvements later, through
 
 ## 2. Done
 
+**Merged** means the integration branch is listed by `git -C <R> branch --merged`
+(run in the main checkout's current branch), or
+`gh pr view <branchPrefix><slug> --json state -q .state` prints `MERGED` (only
+when `gh` is on PATH and the remote is GitHub; this covers squash merges).
+Test it now; step 4 uses the same definition.
+
 Run `rpir change status <change> done --message 'complete: <title>'` (the
 title from `rpir show`). It commits the status and the change folder,
-including review's uncommitted `## Review` rows, on the integration branch and
-pushes when there is a remote. Main's spec stays `planned` until the user
-merges. In untracked mode rpir writes the status in place and nothing is
-committed. Done when `rpir show` reports `done`.
+including review's uncommitted `## Review` rows, on the integration branch
+(re-creating its worktree if needed) and pushes when there is a remote. In
+untracked mode rpir writes the status in place and nothing is committed.
+
+- Not merged: main's spec stays `planned` until the user merges.
+- Merged: tell the user in one line that the integration branch is already
+  merged, so `done` goes on the main checkout's branch. Carry the commit over
+  with `git -C <main root> cherry-pick <sha>` (`<sha>` is the integration
+  branch's head right after the command), then push the main checkout's
+  branch when there is a remote and `implement.push` is true. A cherry-pick
+  conflict goes to the user. Untracked mode needs no cherry-pick.
+
+Done when `rpir show` reports `done`, and, for a merged branch, main's spec
+says `done`.
 
 ## 3. Retro
 
@@ -153,12 +169,18 @@ For each repository in `impl-report.md`'s Repositories table (`<R>` its path):
    branch `<branchPrefix><slug>--*` with `git -C <R> branch -D` once
    `git -C <R> merge-base --is-ancestor <branch> <branchPrefix><slug>`
    confirms it is merged into the integration branch; keep one that is not,
-   and name it to the user.
-2. **Integration worktree and branch.** It is merged when
-   `git -C <R> branch --merged` (run in the main checkout's current branch)
-   lists `<branchPrefix><slug>`, or `gh pr view <branchPrefix><slug> --json state -q .state`
-   prints `MERGED` (only when `gh` is on PATH and the remote is GitHub; this
-   covers squash merges).
+   and name it to the user. When the integration branch is deleted in this
+   run, apply the guard below to each milestone branch too.
+2. **Integration worktree and branch.** Test Merged (step 2's definition).
+   - **Guard**, before any `branch -D` or `push origin --delete` of a branch:
+     list its commits missing from the main checkout's branch, the `+` lines of
+     `git -C <R> cherry <main branch> <branch>` (a `-` line is a patch already
+     in main, such as the cherry-picked `done` commit). When the PR test said
+     `MERGED`, drop the commits reachable from the PR's merged head
+     (`gh pr view <branch> --json headRefOid -q .headRefOid`;
+     `git merge-base --is-ancestor <sha> <headRefOid>`). Any left: keep the
+     branch and its remote branch, and name the branch and those commits
+     (short sha and subject) to the user.
    - Merged: `git -C <R> worktree remove <R>/<worktreesDir>/<slug>`,
      `git -C <R> branch -D <branchPrefix><slug>`, and
      `git -C <R> push origin --delete <branchPrefix><slug>` when `origin`
@@ -190,7 +212,8 @@ Then end with one line:
 |---|---|
 | "The retro failed, so the change is not done" | `done` stands; show the failure line and go on. |
 | "I'll delete the integration branch now" | Only once it is merged or its pull request is. |
-| "I'll commit done on main" | Main's spec stays `planned` until the merge. |
+| "The PR is merged, so I'll delete the branch" | Only after the guard shows no commit outside main or the PR's merged head. |
+| "I'll commit done on main" | Only for a merged branch, by cherry-pick; otherwise main's spec stays `planned` until the merge. |
 | "I'll edit the status" | `rpir` writes it. |
 | "I'll release the claim while the retro runs" | Release after its commit or failure. |
 | "I'll force-remove this worktree" | `--force` only for a milestone the user dropped. |

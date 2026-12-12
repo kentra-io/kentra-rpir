@@ -159,7 +159,7 @@ Extract planning-cost metrics from a planning session. This session's id is "${s
 
 ${LAYOUT(sessionDir(s))}
 
-The plan stage starts where the plan skill first loads: a Skill tool_use whose input.skill is "kentra-rpir:plan", or a user message holding <command-name>/kentra-rpir:plan</command-name>. Give that line as planStartRef (<file>:<line>). Work before it is "before plan"; the rest is "plan stage". When the plan skill never loads, everything is plan stage and planStartRef is ''. When the implement skill (kentra-rpir:implement) or the review skill (kentra-rpir:review) loads later in the same session, planning ends there: leave out everything after it.
+The plan stage starts where the plan skill first loads: a Skill tool_use whose input.skill is "kentra-rpir:plan", or a user message holding <command-name>/kentra-rpir:plan</command-name>. Give that line as planStartRef (<file>:<line>). Work before it is "before plan"; the rest is "plan stage". When the plan skill never loads, everything is plan stage and planStartRef is ''. When the implement (kentra-rpir:implement), self-review (kentra-rpir:self-review), review (kentra-rpir:review) or complete (kentra-rpir:complete) skill loads later in the same session, planning ends there: leave out everything after it.
 
 Report:
 - main: the main transcript's own freshTokens and wallMs on each side of planStartRef (beforePlan, planStage)

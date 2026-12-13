@@ -79,7 +79,7 @@ default model; none restricts tools.
 | `researcher` | opus | the research pool | answers one survey question from parallel lookups, writes its report and index row |
 | `advisor` | opus | a spike | second read of a critical premise's evidence and conclusion |
 | `lead` | opus | the implement orchestrator | leads one milestone: cuts it into pieces, briefs implementers, reviews their work |
-| `implementer` | sonnet | a lead | builds and commits one piece from the lead's brief |
+| `implementer` | opus | a lead | builds and commits one piece from the lead's brief |
 | `verifier` | opus | the implement orchestrator | checks one milestone against its description and contract |
 | `retro` | opus, sonnet, haiku | the `spec-retro` workflow | reads the transcripts: pre-pass, blind readers, synthesis, reconciliation, registry recording |
 
@@ -257,7 +257,7 @@ spec:
 roles:                              # agent: a subagent type; model: overrides the agent's own
   reviewer:    { agent: "kentra-rpir:reviewer",    model: opus }    # joint review of spec and plan, and diff reviews
   lead:        { agent: "kentra-rpir:lead",        model: opus }    # one per milestone; resumed for fix rounds
-  implementer: { agent: "kentra-rpir:implementer", model: sonnet }  # one per piece of work, dispatched by the lead
+  implementer: { agent: "kentra-rpir:implementer", model: opus }    # one per piece of work, dispatched by the lead
   verifier:    { agent: "kentra-rpir:verifier",    model: opus }
   impl-orchestrator: { model: opus }                              # the main session running implement
   review-orchestrator: { model: opus }                            # the main session running review
@@ -718,7 +718,7 @@ parallel:
 | Role | Dispatched by | Lives |
 |---|---|---|
 | **lead** (`roles.lead`, Opus) | the orchestrator, one per milestone | the whole milestone; resumed with SendMessage for every fix round |
-| **implementer** (`roles.implementer`, Sonnet) | the lead, one per piece of work, one at a time | one piece |
+| **implementer** (`roles.implementer`, Opus) | the lead, one per piece of work, one at a time | one piece |
 | **verifier** (`roles.verifier`, Opus) | the orchestrator, when a lead hands back | one milestone's verification; resumed for a re-verification within the cache window |
 
 What stays fixed is the protocol: DAG order, a verifier independent of the lead

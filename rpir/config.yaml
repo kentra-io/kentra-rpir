@@ -2,3 +2,5 @@
 project: kentra-rpir
 tracker: backlog                    # none | github | jira | backlog
 constitution: false                 # true: the plan stage and its reviewer read constitution/constitution.md
+roles:
+  implementer: { agent: "kentra-rpir:implementer", model: opus }

@@ -380,7 +380,7 @@ func Derive(evs []events.Event) (State, error) {
 	return s, nil
 }
 
-// AfterWrite, when set, runs after every successful Write, inside the change's lock.
+// AfterWrite, when set, runs after a Write that changed state.json, inside the change's lock.
 var AfterWrite func(dir string, s State)
 
 func Write(dir string, s State) error {
@@ -449,7 +449,7 @@ func Allowed(from string) []string {
 
 func CanMove(from, to string) bool { return slices.Contains(Allowed(from), to) }
 
-// Lock serialises writers of one change's log and state.json; it locks the same file as the rpir import command.
+// Lock serialises writers of one change's log and state.json.
 func Lock(dir string, fn func() error) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

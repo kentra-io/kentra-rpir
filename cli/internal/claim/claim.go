@@ -115,8 +115,8 @@ func claimedBy(root, change string) error {
 }
 
 // pushFailed reports a lost lease as a claim held by someone else, and any other push failure as itself.
-func pushFailed(root, change string, pushErr error) error {
-	if remote, err := remoteSHA(root, change); err == nil && remote != "" {
+func pushFailed(root, change, lease string, pushErr error) error {
+	if remote, err := remoteSHA(root, change); err == nil && remote != "" && remote != lease {
 		return claimedBy(root, change)
 	}
 	return pushErr
@@ -173,7 +173,7 @@ func Take(root, change, stage string) (Claim, error) {
 	}
 	r := ref(change)
 	if _, err := project.Git(root, "push", "--force-with-lease="+r+":"+lease, "origin", sha+":"+r); err != nil {
-		return Claim{}, pushFailed(root, change, err)
+		return Claim{}, pushFailed(root, change, lease, err)
 	}
 	if err := record(root, change, "claim-taken", map[string]any{"stage": stage, "sha": sha, "label": label}); err != nil {
 		return Claim{}, err
@@ -208,7 +208,7 @@ func Release(root, change string, force bool) error {
 	}
 	r := ref(change)
 	if _, err := project.Git(root, "push", "--force-with-lease="+r+":"+lease, "origin", ":"+r); err != nil {
-		return pushFailed(root, change, err)
+		return pushFailed(root, change, lease, err)
 	}
 	return record(root, change, "claim-released", map[string]any{})
 }

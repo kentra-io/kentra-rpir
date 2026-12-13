@@ -42,7 +42,7 @@ var (
 
 // Warn prints err as a warning on stderr, each distinct message once per process.
 func Warn(err error) {
-	msg := "Backlog.md task not updated: " + err.Error()
+	msg := "Backlog.md task not updated: " + err.Error() + "; rpir state rebuild <change> retries"
 	var n notice
 	if errors.As(err, &n) {
 		msg = string(n)

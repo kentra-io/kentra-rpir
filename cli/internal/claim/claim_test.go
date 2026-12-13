@@ -245,3 +245,21 @@ func TestRejectedPushIsNotReportedAsClaimed(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 }
+
+func TestRejectedPushOnHeldClaimIsNotReportedAsClaimed(t *testing.T) {
+	a, _, bare := setup(t, "factory-1", "factory-2")
+	if _, errOut, code := a.run(t, "claim", "take", change, "--stage", "implement"); code != 0 {
+		t.Fatalf("take: exit %d, stderr %q", code, errOut)
+	}
+	hook := filepath.Join(bare, "hooks", "pre-receive")
+	writeFile(t, hook, "#!/bin/sh\necho no write access >&2\nexit 1\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"claim", "release", change}, {"claim", "take", change, "--stage", "implement"}} {
+		_, errOut, code := a.run(t, args...)
+		if code == 0 || strings.Contains(errOut, "is claimed") {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, errOut)
+		}
+	}
+}

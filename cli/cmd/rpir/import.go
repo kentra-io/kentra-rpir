@@ -11,6 +11,7 @@ import (
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
+	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
 )
 
 func (c *ctx) localDir(rel string) string { return filepath.Join(c.root, rel, ".local") }
@@ -139,12 +140,16 @@ func cmdState(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := rebuild(c.localDir(rel)); err != nil {
+	s, err := rebuild(c.localDir(rel))
+	if err != nil {
 		var ve *events.VersionError
 		if errors.As(err, &ve) {
 			return fail("%v", err)
 		}
 		return fail("%s: %v", rel, err)
+	}
+	if err := tracker.Project(c.root, s); err != nil {
+		tracker.Warn(err)
 	}
 	fmt.Printf("rebuilt %s\n", filepath.Join(rel, ".local", "state.json"))
 	return nil

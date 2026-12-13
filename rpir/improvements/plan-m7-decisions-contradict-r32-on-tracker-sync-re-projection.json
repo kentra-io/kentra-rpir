@@ -1,0 +1,27 @@
+{
+  "id": "plan-m7-decisions-contradict-r32-on-tracker-sync-re-projection",
+  "title": "Plan M7 Decisions contradict R32 on tracker sync re-projection",
+  "problem": "plan.yaml's M7 Decisions say both that tracker sync re-projects every change and, with R32, that it never does. Verifiers 2-4 each noted it; the defect is still in plan.yaml.",
+  "fix": "Fix the stale Decisions bullet in plan.yaml:1030 to match R32.",
+  "complexity": "S",
+  "scope": "project",
+  "status": "open",
+  "shipped": [],
+  "occurrences": [
+    {
+      "project": "kentra-rpir",
+      "change": "2026-11-30-state-cli-backlog",
+      "findingId": "F27",
+      "findingRef": "/path/to/project/rpir/changes/2026-11-30-state-cli-backlog/spec-retro.md",
+      "date": "2026-12-13",
+      "pluginVersion": "0.7.2",
+      "count": 1,
+      "wallMinutes": 0,
+      "tokens": 0,
+      "userInterventions": 0,
+      "severity": "low",
+      "recordedAt": "2026-12-13T10:42:43.424Z"
+    }
+  ],
+  "decisions": []
+}

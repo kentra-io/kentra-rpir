@@ -1,0 +1,27 @@
+{
+  "id": "tests-run-sh-does-not-run-the-shellcheck-that-ci-runs",
+  "title": "tests/run.sh does not run the shellcheck that CI runs",
+  "problem": "CI runs `shellcheck -s sh scripts/*.sh tests/*.sh` but `sh tests/run.sh` does not, so a green run.sh let M4 add 5 shellcheck findings that only the verifier caught.",
+  "fix": "Have tests/run.sh run the same shellcheck command as CI (skip with a note when shellcheck is absent), so the documented check covers CI.",
+  "complexity": "S",
+  "scope": "project",
+  "status": "open",
+  "shipped": [],
+  "occurrences": [
+    {
+      "project": "kentra-rpir",
+      "change": "2026-11-30-state-cli-backlog",
+      "findingId": "F15",
+      "findingRef": "/path/to/project/rpir/changes/2026-11-30-state-cli-backlog/spec-retro.md",
+      "date": "2026-12-13",
+      "pluginVersion": "0.7.2",
+      "count": 1,
+      "wallMinutes": 5,
+      "tokens": 0,
+      "userInterventions": 0,
+      "severity": "low",
+      "recordedAt": "2026-12-13T10:42:43.424Z"
+    }
+  ],
+  "decisions": []
+}

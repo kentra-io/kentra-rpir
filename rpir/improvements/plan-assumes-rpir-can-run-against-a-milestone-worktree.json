@@ -1,0 +1,27 @@
+{
+  "id": "plan-assumes-rpir-can-run-against-a-milestone-worktree",
+  "title": "Plan assumes rpir can run against a milestone worktree",
+  "problem": "rpir takes the first `git worktree list` entry as project root and pushes when an origin exists, so in a milestone worktree it writes to the main checkout. M8 and M9 worked around this with scratch clones, leaving M9's epic commit outside main and its criterion unmet at hand-back.",
+  "fix": "Give rpir a way to target a worktree or dry-run without push (e.g. a --root flag), or have the plan route rpir-writing milestones to the orchestrator; state the project-root rule in the plan's interfaces.",
+  "complexity": "M",
+  "scope": "project",
+  "status": "open",
+  "shipped": [],
+  "occurrences": [
+    {
+      "project": "kentra-rpir",
+      "change": "2026-11-30-state-cli-backlog",
+      "findingId": "F28",
+      "findingRef": "/path/to/project/rpir/changes/2026-11-30-state-cli-backlog/spec-retro.md",
+      "date": "2026-12-13",
+      "pluginVersion": "0.7.2",
+      "count": 2,
+      "wallMinutes": 0,
+      "tokens": 0,
+      "userInterventions": 0,
+      "severity": "medium",
+      "recordedAt": "2026-12-13T10:42:43.424Z"
+    }
+  ],
+  "decisions": []
+}

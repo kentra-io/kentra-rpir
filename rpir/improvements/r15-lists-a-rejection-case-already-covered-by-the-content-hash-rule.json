@@ -1,0 +1,27 @@
+{
+  "id": "r15-lists-a-rejection-case-already-covered-by-the-content-hash-rule",
+  "title": "R15 lists a rejection case already covered by the content-hash rule",
+  "problem": "R15's 'a done milestone made to depend on one not done' is subsumed by the content-difference rule because depends_on is in the hash, so the branch in plan.go is dead code.",
+  "fix": "Drop the redundant case from R15 (or note it is covered by the hash) and remove the dead branch in plan.go.",
+  "complexity": "S",
+  "scope": "project",
+  "status": "open",
+  "shipped": [],
+  "occurrences": [
+    {
+      "project": "kentra-rpir",
+      "change": "2026-11-30-state-cli-backlog",
+      "findingId": "F9",
+      "findingRef": "/path/to/project/rpir/changes/2026-11-30-state-cli-backlog/spec-retro.md",
+      "date": "2026-12-13",
+      "pluginVersion": "0.7.2",
+      "count": 1,
+      "wallMinutes": 0,
+      "tokens": 0,
+      "userInterventions": 0,
+      "severity": "low",
+      "recordedAt": "2026-12-13T10:42:43.424Z"
+    }
+  ],
+  "decisions": []
+}

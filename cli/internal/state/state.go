@@ -2,6 +2,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -388,6 +389,9 @@ func Write(dir string, s State) error {
 		return err
 	}
 	data = append(data, '\n')
+	if old, err := os.ReadFile(Path(dir)); err == nil && bytes.Equal(old, data) {
+		return nil
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

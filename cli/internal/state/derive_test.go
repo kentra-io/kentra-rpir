@@ -231,3 +231,29 @@ func TestUpdateErrorAppendsNothing(t *testing.T) {
 		t.Fatalf("%d events", len(evs))
 	}
 }
+
+func TestWriteSkipsUnchangedState(t *testing.T) {
+	dir := t.TempDir()
+	calls := 0
+	AfterWrite = func(string, State) { calls++ }
+	t.Cleanup(func() { AfterWrite = nil })
+	created := ev(1, "change-created", map[string]any{"title": "X"})
+	s, _ := Derive([]events.Event{created})
+	if err := Write(dir, s); err != nil || calls != 1 {
+		t.Fatalf("first write: %v, %d hook calls", err, calls)
+	}
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(Path(dir), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(dir, s); err != nil || calls != 1 {
+		t.Fatalf("unchanged write: %v, %d hook calls", err, calls)
+	}
+	if fi, _ := os.Stat(Path(dir)); !fi.ModTime().Equal(old) {
+		t.Fatalf("state.json touched: %v", fi.ModTime())
+	}
+	s, _ = Derive([]events.Event{created, ev(2, "status-changed", map[string]any{"status": "planned"})})
+	if err := Write(dir, s); err != nil || calls != 2 {
+		t.Fatalf("changed write: %v, %d hook calls", err, calls)
+	}
+}

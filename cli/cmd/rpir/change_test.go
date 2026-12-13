@@ -555,3 +555,19 @@ func TestCancelCommitsNewEpicMilestone(t *testing.T) {
 		}
 	})
 }
+
+func TestReadOnlyCommandsDoNotProject(t *testing.T) {
+	const name = "2026-12-01-alpha"
+	work, _ := backlogRepo(t, name)
+	dir, log := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	write(t, filepath.Join(dir, "backlog"), "#!/bin/sh\necho \"$@\" >> "+log+"\n")
+	if err := os.Chmod(filepath.Join(dir, "backlog"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	mustRun(t, work, "list")
+	mustRun(t, work, "show", name)
+	if b, _ := os.ReadFile(log); len(b) != 0 {
+		t.Fatalf("read-only commands called backlog:\n%s", b)
+	}
+}

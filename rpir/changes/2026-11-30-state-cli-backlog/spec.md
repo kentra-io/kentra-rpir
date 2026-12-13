@@ -4,7 +4,7 @@ type: feature            # feature | bug | chore | epic
 status: implementing          # draft | agreed | planned | implementing | in-review | done | cancelled
 tier: standard           # small | standard — proposed by the planning session, confirmed by the user
 epic: ..#2026-11-28-factory-design   # the Factory v1 epic in kentra-factory
-issue:                   # tracker link, when a tracker is configured
+issue: ..#task-1         # tracker link, when a tracker is configured
 planningLog: planning-log.jsonl   # the trimmed planning session, written when the plan is approved
 ---
 

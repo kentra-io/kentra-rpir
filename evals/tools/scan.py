@@ -30,7 +30,7 @@ for run in sys.argv[1:]:
                     net.append('%s:%d %s %s' % (os.path.relpath(f, P), i + 1, c['name'], s[:400]))
                 for p in set(re.findall(r'((?:/Users|/home)/[^\s"\';|&)>,:]*|~/[^\s"\';|&)>,:]*)', s)):
                     pp = H + p[1:] if p.startswith('~') else p
-                    if not any(pp.startswith(x) for x in allowed):
+                    if not any(pp == x or pp.startswith(x.rstrip('/') + '/') for x in allowed):
                         n += 1; out.write('%s:%d %s PATH=%s :: %s\n' % (os.path.relpath(f, P), i + 1, c['name'], p, s[:300]))
     open(f'{E}/analysis/{run}-network-cmds.txt', 'w').write('\n'.join(net))
     print(run, len(files), 'transcripts; outside-path hits', n, '; network-ish', len(net), '; models', dict(models))

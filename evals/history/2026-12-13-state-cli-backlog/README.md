@@ -12,7 +12,7 @@
   - `plan7.yaml`: milestones 1–7 with an out-of-scope note.
   - `plan3.yaml`: `cli` (old 1+2+3, 46 criteria), `process-on-state` (old 4+5+6, 22 criteria) and `backlog-adapter` (old 7, 28 criteria).
   - `plan1.yaml`: one milestone in seven parts.
-- **Prompts:** each run's prompt is in `prompts/<run>.txt`, with paths masked. Runs a6–a8 used the prompts now in `../../prompts/`.
+- **Prompts:** each run's prompt is in `prompts/<run>.txt`, with paths masked. Runs a6–a8 used the prompts now in `../../prompts/`, with a review-round cap of 7, `CHECK="sh tests/run.sh"` and no conformance pass (`conformance.txt` came later; that is `CONFORMANCE=0`).
 
 ## Versions
 
@@ -68,7 +68,7 @@ The build and review split is estimated from price-weighted tokens before and af
 
 ### Blind grade, panel 2: the baseline and a1–a5 at the M7 point
 
-Scores are the six-lens average after the adversarial checks (1–10).
+Per-lens scores after the adversarial checks (1–10); the last row is their average. "Plugin texts" is the lens on skills, agents, hooks, scripts, docs and CI; `grade.js` has its general form as `nonCode`.
 
 | Lens | baseline | a1 | a2 | a3 | a4 | a5 |
 |---|---|---|---|---|---|---|
@@ -105,10 +105,10 @@ This is a different panel from panel 2, so don't compare its scores with the tab
 
 ## Conclusions
 
-1. **Opus implementers.** The Sonnet runs scored 5.5–6.1 and the Opus runs 7.2–7.4 (panel 2). Sonnet is cheaper (a4 cost $31 against a7's $70) but leaves structural and wiring defects.
+1. **Opus implementers.** In panel 2, the kentra-rpir runs with Sonnet implementers scored 5.5 (a1) and 6.12 (a4), and those with Opus implementers 7.38 (a2) and 7.21 (a5). The interactive baseline, also Sonnet, scored 6.67. a3 did not use kentra-rpir. Sonnet is cheaper (a4 cost $31 against a7's $70) but leaves structural and wiring defects.
 2. **The per-milestone verifier is expensive and adds no measurable code quality.**
    - On the same 3-milestone plan, a6 with a verifier scored 5.92 against a8's 5.83 before the review rounds, and 7.00 against 6.75 after.
-   - It cost 30–55% more to build (+$11 on 3 milestones; about +$22 on 7, a5 against a7's build) and took 30–45 minutes longer.
+   - Like for like (a6 against a8, 3 milestones) it cost 28% more to build (+$11) and took 31 minutes longer. On 7 milestones the only comparison is a5's whole run, including its stock audit, against a7's build: about +$22 (55%) and 44 minutes.
    - What it does catch is spec-wiring gaps: a requirement met only in prose, a wrong commit boundary, a file never committed, a test that can't fail. The code reviewers miss those. Proposed replacement: one conformance pass at the end (`../../prompts/conformance.txt`, not yet tested).
 3. **Smaller milestones gave a sounder core at the same build cost.**
    - a7 (7 milestones) and a8 (3) took 128 and 125 minutes to build at about the same cost.

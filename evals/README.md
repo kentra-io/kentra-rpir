@@ -19,7 +19,7 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
 | Path | What |
 |---|---|
 | `setup.sh` | Creates `runs/<run>/`: a snapshot repo with a local bare origin, the run's plan, `rpir/config.yaml` set (implementer model, `maxVerifyRounds`, no PRs) and the assembled `prompt.txt` |
-| `run.sh` | Runs one headless orchestrator in its sandbox. Writes `logs/{start,end,done,main.jsonl,session-id,pid}` |
+| `run.sh` | Runs one headless orchestrator in its sandbox. Writes `logs/{start,end,done,main.jsonl,main.err,main.rc,session-id,pid}` |
 | `prompts/standing.txt` | Away-user rules and the sandbox rule (`@CHANGE@`, `@SANDBOX@`) |
 | `prompts/gate-verifier.txt` / `gate-check.txt` | Per-milestone gate: stock verifier, or the orchestrator runs the milestone check itself |
 | `prompts/review-loop.txt` | Review rounds after the build (`@ROUNDS@`, `@CHECK@`): ponytail-review with the simplification brief, settlement rules, ledger, tags `impl-done` / `refined` |
@@ -46,7 +46,7 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
    - Arguments: run name, source repo, base commit, change dir, plan file, gate (`verifier` | `check`), review-round cap.
    - Env: `IMPL_MODEL` (opus), `MAX_VERIFY` (7), `CONFORMANCE` (1), `CHECK` (`sh tests/run.sh`).
    - Read `runs/<run>/prompt.txt` once before launching.
-   - Scope: if only some milestones are in scope, cut the plan file down. Put the scope in a top comment of the plan, as the out-of-scope note in `input/plan7.yaml` does.
+   - Scope: if only some milestones are in scope, cut the plan file down. Put the scope in a top comment of the plan, as the out-of-scope note in `history/2026-12-13-state-cli-backlog/plans/plan7.yaml` does.
 
 3. **Lock the other material.** `chmod 000` earlier runs, grade dirs and anything else holding an implementation of this spec, including your own checkout's worktrees if you can. Restore them with `chmod 755` afterwards.
 
@@ -56,7 +56,7 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
    python3 $F/tools/peek.py v1 v2 v3
    ```
    - Each run takes 4–5 h for a change of about 11k lines.
-   - Wait on all of them with `until [ -f runs/v1/logs/done ] && ...; do sleep 120; done`.
+   - Wait on all of them with `until [ -f $EVAL_ROOT/runs/v1/logs/done ] && ...; do sleep 120; done`.
 
 5. **Collect numbers:**
    ```sh
@@ -73,14 +73,14 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
    ```
    For Go, run `metrics-go.sh grade1 cli K N ...` instead. Start the metrics before the workflow: an early judge that finds no metrics runs its own.
 
-7. **Grade.** Ask Claude to run the Workflow tool with `scriptPath: <framework>/grade.js` and these args:
+7. **Grade.** Ask Claude to run the Workflow tool with `scriptPath: <framework>/grade.js` and these args. Graders see the snapshot's plan in every tree, so `scope` must name the milestones every run was asked to build:
    ```json
    {
      "E": "<EVAL_ROOT, absolute>",
      "Q": "<EVAL_ROOT>/grade1",
      "trees": ["H", "J", "K", "L", "N", "W"],
      "change": "rpir/changes/<change>",
-     "scope": "all milestones of plan.yaml",
+     "scope": "milestones 1-7 of plan.yaml",
      "lang": "Java",
      "code": "src/main/java under <modules>; tests in src/test/java",
      "build": "Build and test with ./gradlew check (Docker must be running for Testcontainers).",

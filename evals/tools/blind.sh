@@ -11,7 +11,8 @@ if [ ! -d "$G/S" ]; then
   src=$(sed -n 's/^src=//p' "$E/runs/$first/run.conf"); base=$(sed -n 's/^base=//p' "$E/runs/$first/run.conf")
   mkdir "$G/S"; git -C "$src" archive "$base" | tar -x -C "$G/S"
 fi
-while read run tag L; do
+while read -r run tag L || [ -n "$run" ]; do
+  [ -n "$run" ] || continue
   d=$G/$L; [ -e "$d" ] && { echo "exists: $d"; exit 1; }
   mkdir "$d"
   git -C "$E/runs/$run/repo" archive "$tag" | tar -x -C "$d"

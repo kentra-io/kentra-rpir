@@ -1,0 +1,6 @@
+
+Conformance pass. After the last review round and before you tag `refined`:
+
+1. Dispatch one fresh agent: Agent tool, subagent_type general-purpose, model opus, description `conformance check`, in the foreground. Its prompt: check the integration head against every requirement in the change's spec.md and every acceptance criterion of the plan's milestones in scope. For each one: holds, partial or fails, with file:line evidence, running the milestone checks where that settles it. Criteria named "human: ..." are counted, not judged. Number every partial or fail C1, C2, ... Write the result to `<change>/audit/conformance.md`.
+2. Fix every partial and fail as step b says, one commit per finding, message starting `conformance C<k>:`. Decline one only when the fix would contradict the spec or the plan; quote the line. `@CHECK@` must exit 0 after each fix.
+3. Append a `## Decisions` section to `audit/conformance.md` and one line per finding to `audit/findings.jsonl` with "round": "conformance".

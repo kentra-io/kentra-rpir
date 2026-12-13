@@ -1,0 +1,1113 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kentra-io/milestoned-plan-dag/v0.5.0/schema/plan.schema.json
+schemaVersion: 0.5.0
+description: |
+  **This plan stops after milestone 3.** Former milestones 8 and 9 (the real
+  Backlog.md boards of kentra-factory and kentra-rpir, R36) are outside this
+  plan: set up no board in a real repository and leave R36 unmet.
+
+  Builds `rpir`, a Go CLI that is the only writer of a kentra-rpir change's
+  state, moves the stages, the implement orchestrator, the plugin's hooks and
+  the graph pane onto it, adds the self-review and complete stages, adds an
+  optional Backlog.md adapter, and turns the tracker on in kentra-factory.
+  The spec is `rpir/changes/2026-11-30-state-cli-backlog/spec.md`; requirement
+  numbers below (R1…R47) are its numbered requirements.
+
+  **Repositories.** The project root is kentra-rpir (`repo: .`). Former milestone 8
+  worked in kentra-factory (`repo: ..`), the umbrella repo that holds
+  kentra-rpir as a submodule. Former milestone 9 worked in kentra-rpir (`repo: .`).
+
+  **The standard check** in kentra-rpir is `sh tests/run.sh`. Milestone 1 adds
+  `go test ./...` (run in `cli/`) to it, skipped with a "skipping" line when
+  `go` is not on PATH, as the script already does for `claude` and
+  `milestoned-plan-dag`. CI (`.github/workflows/ci.yml`) installs Go,
+  milestoned-plan-dag 0.5.0 (milestone 1) and Backlog.md 1.57.4 (milestone
+  3), sets `RPIR_REQUIRE_TOOLS=1`, and runs the same script (R40).
+
+  **Tools a milestone needs.** Go 1.24 or later; `milestoned-plan-dag` 0.5.0
+  or later (`rpir plan sync` runs it); Backlog.md 1.57.4 for milestone
+  3 (`npm install -g backlog.md@1.57.4`). A Go test that needs a tool
+  calls `testtool.Require(t, "<tool>")` (milestone 1), which skips naming the
+  tool, or fails when `RPIR_REQUIRE_TOOLS=1`. No test needs Docker.
+
+  **Words.** "Milestone" means a plan's milestone everywhere in kentra-rpir.
+  An epic is a change folder with `type: epic`. Backlog.md's own milestone
+  is named only in `cli/internal/tracker/` and `docs/tracker.md`, where an
+  epic is projected as one (R38).
+
+  **Shared interface: the `rpir` command line.** Every later milestone uses
+  exactly these names. `<change>` is a change folder, as a path from the
+  project root (`rpir/changes/<name>`) or its bare name. The project root is
+  the main checkout, found from any worktree through
+  `git rev-parse --git-common-dir`.
+  - `rpir --version` prints `rpir <version>`; the version is set at build time
+    and equals the plugin version (0.8.0).
+  - `rpir change create <change>`; `rpir change status <change> <status> [--message <text>]`
+    (commits only for implementing, in-review and done, on the integration
+    branch `rpir/<slug>` in its worktree, and pushes when there is a remote;
+    agreed and planned are written in main and left to the plan's approval
+    commit; R5);
+    `rpir change step <change> milestones|report|self-review`;
+    `rpir change cancel <change>`; `rpir change epic <change> <repo>#<epic folder>`.
+  - `rpir show <change> [--json]`; `rpir list [--json]`;
+    `rpir state rebuild <change>`.
+  - `rpir plan sync <change>`.
+  - `rpir repo add <change> <repo> --integration <path> --branch <name> --base <sha>`;
+    `rpir repo head <change> <repo> <sha>`.
+  - `rpir milestone start <change> <slug> --worktree <path> --branch <name> --base <sha>`;
+    `rpir milestone done <change> <slug> [--head <sha>]` (merged, or a manual
+    milestone the user accepts); `rpir milestone block <change> <slug> --reason <text>`.
+  - `rpir agent add <change> <slug> <agent-id> --role lead|verifier`;
+    `rpir agent outcome <change> <agent-id> DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED|WAITING|PASS|FAIL`.
+  - `rpir hook subagent-start|subagent-stop|post-tool-use` (hook JSON on stdin).
+  - `rpir milestone cleaned <change> <slug>`: the orchestrator has stopped a
+    dropped milestone's lead and removed its worktree and branch.
+  - `rpir tracker init`; `rpir tracker link <change> <repo>#<task-id>`;
+    `rpir tracker sync`; `rpir tracker commit <change> <message>` (milestone 3).
+  - `rpir claim take <change> --stage plan|implement|review|complete|amend`;
+    `rpir claim release <change> [--force]`; `rpir claim list [--json]`
+    (milestone 1, R42–R46).
+  `<slug>` is the change folder's name without its date; the integration
+  branch is `rpir/<slug>` and its worktree `.worktrees/<slug>`
+  (docs/process.md, "Worktrees and branches").
+  `<repo>` in `epic:` and `issue:` is the path from the change's project
+  root to a repository, `.` for its own (R37, R31).
+  Exit codes: 0 done; 1 refused or failed, with a `rpir:` message on stderr
+  naming what was refused and what is allowed; 2 usage.
+
+  **Shared interface: the files**, all in the main checkout's
+  `<change>/.local/`:
+  - `events.jsonl`: one JSON object per line, `{"v": 1, "at": <RFC 3339 UTC>, "event": <name>, ...fields}`.
+  - `state.json`, derived, with `"schema": 1` and: `change`, `title`, `tier`,
+    `status`, `step`, `issue`; `repos` keyed by repo path
+    (`integration`, `branch`, `base`, `head`); `milestones` keyed by slug
+    (`number`, `goal`, `repo`, `dependsOn`, `status`, `worktree`, `branch`,
+    `base`, `leadRounds`, `verifyRounds`, `ms` with `implementing`,
+    `verifying`, `fixing` in milliseconds, `startedAt`, `doneAt`,
+    `blockedReason`, `manual`, `contractChanged` (bool), `agents` as a list
+    of ids); `agents` keyed by id (`milestone`, `role`, `rounds`, `startedAt`,
+    `stoppedAt`, `outcome`); `updatedAt`; top-level `dropped` (list of
+    `{slug, lead, worktree, branch}`) and `claim` (`{label, stage, at}` or
+    null, from the log). `rpir show --json` prints `state.json` plus the live
+    claim from `ls-remote` under `remoteClaim`.
+  - `activity.json`: `{"agents": {"<id>": {"tool": <name>, "summary": <one line>, "at": <time>}}}`,
+    overwritten, never in the log.
+
+  **Statuses.** Change: draft, agreed, planned, implementing, in-review, done,
+  cancelled. Milestone: waiting, ready, implementing, implemented, verifying,
+  failed, fixing, passed, done, blocked, waiting-on-user (spec R6).
+
+  **Conventions.** Go code: one package per directory under `cli/internal/`,
+  table tests next to the code, no third-party dependencies beyond
+  `gopkg.in/yaml.v3` v3.0.1 (exact, as milestoned-plan-dag's go.mod; added in milestone 1) for reading
+  `milestoned-plan-dag resolve` output and the spec front matter. Shell
+  scripts keep the repository's conventions (POSIX sh, `set -u`, the header
+  comment, `kentra-rpir:` messages). Skills follow the `writing-for-agents`
+  skill. Test fixtures are invented content (public repository).
+
+  **Requirement map.**
+  - R1–R5, R11–R13, R37, R40 (Go and milestoned-plan-dag in CI), R41 (the config and remote check), R47: milestone 1 (cli).
+  - R6–R10, R14, R15 (state side), R16 (`plan sync` reads the branch's plan), R18 (the `waiting-on-user` status and `milestone done`), R42–R46 (the `claim` commands and the claim marks in `list` and `show`), R44's holder check in `change status` and `change cancel`: milestone 1 (cli).
+  - R35: milestone 1 (cli) for the release, milestone 2 for the stages' version check.
+  - R15 (stopping a dropped milestone's lead), R16, R17, R18 (the orchestrator's handling), R19, R20, R43 and R46 (stages take and release claims; factory projects refuse without one), R45 (the `claimLabel` question): milestone 2 (process-on-state).
+  - R26, R27, and the hooks of R8 and R9: milestone 2 (process-on-state).
+  - R21–R25, R43 (complete's claim): milestone 2 (process-on-state).
+  - R28–R34, R38, R39, R40 (Backlog.md in CI), R45 (the assignee): milestone 3 (backlog-adapter).
+  - R36 (kentra-factory's board; kentra-rpir's board and the C1 link): former milestone 8 (factory-tracker) and former milestone 9 (rpir-board), outside this plan.
+milestones:
+  - number: 1
+    slug: cli
+    rules: [writing-for-agents]
+    goal: rpir records a change's status in an event log, derives state.json, and owns the spec's status line; records an implement run's milestones and agents, syncs an open plan, records hook events by agent id, and claims changes on the remote; and a kentra-rpir version tag releases it to the kentra-io Homebrew tap
+    repo: .
+    description: |
+      Why: every other milestone writes or reads state through this CLI and
+      its files, so the module, the log and the change lifecycle exist first.
+      The orchestrator, the hooks and the pane need milestone and agent
+      state, timers and plan sync before they can move off hand-edited files
+      and transcripts.
+      The stages require `rpir` on PATH; users install it the way they
+      install milestoned-plan-dag (R35).
+
+      Scope: `templates/spec.md` (an `epic:` line and `epic` in the `type:`
+      comment, R37); a new Go module in `cli/` (module path
+      `github.com/kentra-io/kentra-rpir/cli`, `go 1.24`); `tests/run.sh`
+      (adds the Go step); `tests/run.test.sh`; `.github/workflows/ci.yml` (installs Go with
+      `actions/setup-go@v6`, `go-version: '1.24'`, installs milestoned-plan-dag
+      with `go install github.com/kentra-io/milestoned-plan-dag/cmd/milestoned-plan-dag@v0.5.0`,
+      and sets `RPIR_REQUIRE_TOOLS=1`); `CLAUDE.md` (the "There is no build" line becomes
+      one naming `cli/` and `go test ./...`).
+      `cli/internal/plan/`, `cli/internal/run/`, `cli/internal/hook/`,
+      `cli/internal/claim/`, and new command files in `cli/cmd/rpir/`
+      (`plan.go`, `repo.go`, `milestone.go`, `agent.go`, `hook.go`,
+      `claim.go` and their tests); the claim marks in the `list` and `show`
+      command files; the holder check in `change status` and `change cancel`
+      (`cli/cmd/rpir/change*.go`, created earlier in this milestone). `state.Derive` in `cli/internal/state/` gains the
+      milestone, agent and claim events.
+      `cli/.goreleaser.yaml`, `.github/workflows/release.yml`, and the
+      install line in `README.md`'s requirements section.
+
+      Interfaces provided (the command line and files in the plan
+      description; these Go packages):
+      - `cli/internal/events`: `type Event struct{At time.Time; Name string; Fields map[string]any}`;
+        `Append(dir string, e Event) error` (one `O_APPEND` write per line, so
+        concurrent writers never interleave a line); `Read(dir string) ([]Event, error)`.
+      - `cli/internal/state`: `type State` (the `state.json` shape);
+        `Derive(events []Event) (State, error)`; `Write(dir string, s State) error`
+        (temp file and rename).
+      - `cli/internal/spec`: `ReadFrontMatter(path string) (map[string]any, error)` (lists such as an epic's `changes:` come back as `[]string`); `AddChange(path, ref string) error`;
+        `SetStatus(path, status string) error`, which rewrites only the
+        `status:` line and keeps its trailing comment.
+      - `cli/internal/project`: `Root(cwd string) (string, error)`, the main
+        checkout from any worktree; `Change(root, arg string) (string, error)`.
+      - `cli/internal/testtool`: `Require(t *testing.T, tool string) string`,
+        the tool's path; skips naming the tool when it is missing, or fails
+        when `RPIR_REQUIRE_TOOLS=1` (R40).
+      - `cli/cmd/rpir`: the `change`, `show`, `list`, `state rebuild` and
+        `--version` commands. `show` and `list` print a change's epic from
+        the spec's `epic:` line; `list` on a project lists each epic it holds
+        with the changes its `changes:` front-matter list names, reading
+        other repositories through the `<repo>` path (R37). An epic
+        (`type: epic`) has a status and no milestones. `change epic` writes
+        the change's `epic:` (in the integration worktree's spec when one
+        exists, else main's, R16), appends `<repo>#<folder>` (the path from the
+        epic's project root) to the epic's `changes:`, and commits the
+        epic's spec alone in the epic's repository. `list` prints an entry
+        of an epic's `changes:` whose folder does not exist as `(missing)`
+        (R47).
+      - `cli/internal/project`: reads `rpir/config.yaml` (`track`,
+        `tracker`, `factory`). With `factory: true`, every command exits 1
+        unless `track: true`, `tracker: backlog`, and the project root's
+        repository has a remote `origin` with a push URL
+        (`git remote get-url --push origin`), naming what is missing (R41).
+        `HasRemote(root string) bool` reports whether `origin` exists;
+        the claims later in this milestone use it.
+      - `cli/internal/plan`: `Resolve(planPath string) (Plan, error)` runs
+        `milestoned-plan-dag resolve` and reads `order` and each milestone's
+        `number`, `slug`, `goal`, `repo`, `depends_on`, contract and
+        criteria; `Sync(s State, p Plan) ([]Event, error)`.
+      - `cli/internal/run`: the run's event constructors and their checks, used
+        by the `repo`, `milestone` and `agent` commands:
+        `AddRepo`, `RepoHead`, `StartMilestone`, `DoneMilestone`,
+        `BlockMilestone`, `AddAgent`, `AgentOutcome`, each
+        `func(s State, ...) (Event, error)` refusing an invalid step
+        (for example `AddAgent` on an id linked to another milestone or role).
+      - `cli/internal/hook`: `Handle(kind string, stdin io.Reader) error`. The
+        project root is `project.Root` of the hook input's `cwd`; with no
+        `rpir/` folder there, the hook writes nothing.
+      - `cli/internal/claim`: `type Claim struct{Change, Label, Stage string; At time.Time; SHA string}`;
+        `Take(root, change, stage string) (Claim, error)`;
+        `Release(root, change string, force bool) error`;
+        `List(root string) ([]Claim, error)`. Each returns a nil claim and no
+        error when `project.HasRemote` is false (R46).
+        `CheckHolder(root, change string) error`: with a remote, runs
+        `ls-remote`; it passes when the claim ref does not exist and this log
+        has no unreleased `claim-taken`, and otherwise returns an error naming
+        the holder unless the ref points at this log's last unreleased
+        `claim-taken` sha; nil without a remote.
+        This milestone calls it from `change status` and `change cancel`
+        before their commit; milestone 3's `tracker commit` calls it too (R44).
+      - The `plan`, `repo`, `milestone`, `agent`, `hook` and `claim` commands
+        named in the plan description.
+
+      Interfaces used: the `cli/cmd/rpir` main package built earlier in this
+      milestone; the build sets the
+      version from the tag with `-ldflags -X`.
+
+      Decisions:
+      - The log is the source; `state.json` is rewritten after every append
+        and `state rebuild` derives it from the log alone (spec R1, R2).
+      - Allowed change transitions: draft→agreed→planned→implementing→in-review→done;
+        any status before done→cancelled; agreed→draft is refused (the spec
+        stays agreed through edits). A refused transition exits 1 listing the
+        allowed ones (R4).
+      - `change status` to agreed or planned writes the spec's `status:` line
+        in the main checkout and commits nothing; the plan stage's approval
+        commit carries it (R5). To implementing, in-review or done it writes
+        the line in the integration worktree, the worktree whose branch is
+        `rpir/<slug>` in `git worktree list --porcelain`; with none, it adds
+        one at `.worktrees/<slug>` from the local branch, else from
+        `origin/rpir/<slug>` when that holds the change folder, and with no
+        branch at all, or a remote branch that does not hold the change
+        folder, it exits 1 naming it. There it commits the change folder only, with
+        `git commit -m "status: <title>: <status>" -- <change folder>` or
+        `--message` when given, then runs `git push origin rpir/<slug>` when
+        `origin` exists. A failed push exits 1 saying the commit is made and
+        the push must be retried. Main's spec is left at planned. In
+        untracked mode (docs/process.md) it commits nothing. `change cancel`
+        does the same with the message `cancel: <title>`, on the
+        integration branch when it exists, else on main (R11).
+      - First use on a change with no log writes a `change-imported` event
+        (R13) with the status from `git show origin/rpir/<slug>:<spec path>`
+        after `git fetch origin`, or from main's spec when there is no
+        remote, no such remote branch, or one with no spec at that path. A 0.7.x `.local/implement-state.json`
+        with a milestone whose phase is not `merged` makes every command on
+        that change exit 1 with "finish this change on kentra-rpir 0.7.x".
+      - A milestone's identity is its slug; `number` is reading order (R14).
+      - `plan sync` reads `plan.yaml` from the integration worktree (the
+        worktree on `rpir/<slug>`) when one exists, else from the main
+        checkout (R16).
+      - Claims (R42–R46). `claim take` reads `claimLabel` from the user
+        config (the file docs/process.md's "The user config" names) and
+        exits 1 naming `claimLabel` when it is empty. It makes
+        `git commit-tree <empty tree> -m "<label> <ISO time> <stage>"` (the
+        empty tree from `git hash-object -t tree /dev/null`; no parent, no
+        branch, no working-tree change), pushes it with
+        `git push --force-with-lease=refs/rpir/claims/<change folder name>: origin <sha>:refs/rpir/claims/<change folder name>`,
+        and appends `claim-taken` (`stage`, `sha`, `label`) to the log. A
+        refused push exits 1 naming the holder, read as below. `claim
+        release` pushes a delete leased on the sha of this log's last
+        `claim-taken` and appends `claim-released`; when the remote ref
+        points elsewhere it exits 1 naming the holder. `--force` leases on
+        the sha `ls-remote` shows. `claim list` runs
+        `git ls-remote origin 'refs/rpir/claims/*'`, fetches those refs
+        (`git fetch origin '+refs/rpir/claims/*:refs/rpir/claims/*'`), and
+        reads each holder with `git log -1 --format=%s <sha>`; it prints
+        change, label, stage and age. `rpir list` and `rpir show` add the
+        same holder and age to claimed changes; when `ls-remote` fails they
+        warn and print without claims. With no remote, every `claim`
+        command prints a skipping line and exits 0.
+      - `claim take` on a change whose log's last `claim-taken` is unreleased
+        and whose ref points at its sha re-takes it: a push leased on that
+        sha, naming the new stage (R43).
+      - `--stage amend` on a claim this machine holds prints `held`, exits 0
+        and pushes nothing. With no claim it takes one like any stage and
+        prints `taken`, and the amend releases it at its end only then (M4).
+      - `milestone start` and `repo add` exit 1 on a change that is
+        `implementing` and whose log holds only an import, saying to finish
+        implement on the machine that started it (R39).
+      - `plan sync` adds new milestones, updates changed ones not done, drops
+        removed ones not done, and rejects a plan that changes any field but
+        `number` of a done milestone, removes one, or makes a done milestone
+        depend on one not done, listing every offending slug, with the log
+        unchanged (R15). A
+        changed contract on a running milestone is a `milestone-updated`
+        event that `rpir show --json` flags as `contractChanged: true` until
+        the orchestrator's next `agent add` for that milestone. A dropped
+        milestone that had started stays in `rpir show --json` under
+        `dropped`, with its lead id, worktree and branch, until
+        `milestone cleaned` (R15).
+      - A milestone whose criteria are all `human:` is `manual`: it goes to
+        `waiting-on-user` when its dependencies are done and to `done` on
+        `milestone done` (R18).
+      - Milestone status is derived from events: no agent and dependencies not
+        done → waiting; dependencies done → ready; lead running, no FAIL yet
+        → implementing; lead handed back DONE or DONE_WITH_CONCERNS →
+        implemented; verifier running → verifying; FAIL → failed; lead
+        running after a FAIL → fixing; PASS → passed; `milestone done` →
+        done; `milestone block`, or a BLOCKED or NEEDS_CONTEXT outcome →
+        blocked (R6). WAITING keeps implementing.
+      - Timers: time in implementing, verifying and fixing is summed from
+        event times; rounds count lead and verifier start-stop pairs (R7).
+      - Hooks: `hook subagent-start` and `subagent-stop` append
+        `agent-started` and `agent-stopped` to the change that links the
+        hook's `agent_id`. An event for an unlinked id goes to
+        `<root>/rpir/.local/pending-agent-events.jsonl` and moves to its
+        change when `agent add` links it; pending events older than 24 hours
+        are dropped (R8, P6). A start is a new round; a stop only marks the
+        agent idle, never finished; a stop with no prior start is ignored
+        (P6: agents resume on their own, and a stray stop was seen). `hook post-tool-use` overwrites the agent's
+        entry in `activity.json` and does nothing for an unlinked id or input
+        with no `agent_id` (R9). Every hook command exits 0 in well under a
+        second and prints nothing on stdout, whatever the input, because it
+        runs on every tool call in every session.
+      - Copy the shape of milestoned-plan-dag's `.goreleaser.yaml`
+        (darwin and linux, amd64 and arm64, a cask pushed to
+        `kentra-io/homebrew-tap` with the org secret `HOMEBREW_TAP_TOKEN`).
+        The workflow runs on `v*` tags, with the GoReleaser action working in
+        `cli/`. Tags stay the plugin's version tags, so `rpir` 0.8.0 ships
+        with plugin 0.8.0.
+
+      Pins: `goreleaser/goreleaser-action@v7` with `version: '~> v2'`
+      (GoReleaser 2.x; 2.17.1 checked, PL1), pinned by commit SHA as
+      milestoned-plan-dag's release workflow does;
+      `actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7` with
+      `fetch-depth: 0`; `actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6`
+      with `go-version: '1.24'`.
+
+      Risks:
+      - The user has an uncommitted edit to `CLAUDE.md` in the main
+        checkout; per P1 the integration merge refuses while it stays
+        uncommitted, so it must be committed before this milestone merges.
+      - P6 left untested a SendMessage to an agent still running; the
+        orchestrator's own `agent outcome` events keep the status right if a
+        hook pair is missing, and the round count may then be low by one.
+        P10 was verified on github.com only; the claim tests use a local bare
+        repository as `origin`. Creating `refs/rpir/claims/*` was verified on
+        kentra-io/kentra-rpir (P10); a repository whose rulesets restrict ref
+        creation needs them allowed before it is factory-managed.
+      - PL1 (medium confidence): GoReleaser runs in `cli/`, so its
+        config lives there and root-level `files:` entries (LICENSE, README)
+        are written as `../LICENSE` and `../README.md`. The secret may not be
+        visible to kentra-rpir; granting it is a GitHub admin action for the
+        user.
+    deliverables: |
+      cli/go.mod, cli/go.sum; cli/cmd/rpir/{main,change,show,list,state,import}.go
+      with their _test.go files;
+      cli/internal/events/, cli/internal/state/, cli/internal/spec/,
+      cli/internal/project/ with their _test.go files; tests/run.sh;
+      tests/run.test.sh;
+      .github/workflows/ci.yml; CLAUDE.md.
+      cli/internal/plan/, cli/internal/run/, cli/internal/hook/,
+      cli/internal/claim/ with tests; cli/cmd/rpir/{plan,repo,milestone,agent,hook,claim}.go
+      with tests; the claim marks in cli/cmd/rpir/list*.go and show*.go;
+      edits to cli/internal/state/derive.go and its tests; test plans under
+      cli/internal/plan/testdata/.
+      cli/.goreleaser.yaml; .github/workflows/release.yml; README.md (install line).
+    contract:
+      check: sh tests/run.sh
+      criteria:
+        - name: cli/internal/events/events_test.go::TestAppendIsAtomicUnderConcurrentWriters
+          given: 20 goroutines appending 50 events each to one log
+          when: the log is read back
+          then: it holds 1000 well-formed lines and no line is interleaved
+        - name: cli/internal/events/events_test.go::TestUnknownVersionRefused
+          given: a log whose last line has `v` 2, and a `state.json` whose `schema` is 2
+          when: '`rpir show` runs'
+          then: it exits 1 naming version 2 and saying a newer `rpir` is needed, and the log and `state.json` are unchanged
+        - name: cli/internal/state/derive_test.go::TestRebuildEqualsIncremental
+          given: a log built by a sequence of change commands
+          when: state.json is deleted and `state rebuild` runs
+          then: the rebuilt state.json equals the one written incrementally, byte for byte
+        - name: cli/cmd/rpir/change_test.go::TestStatusLifecycle
+          given: a change created with `change create` in a directory that is not a git repository
+          when: each status from agreed to done is set in order, then an out-of-order status is tried
+          then: every allowed step succeeds and updates the spec's status line with its comment kept, and the out-of-order step exits 1 naming the allowed statuses
+        - name: cli/cmd/rpir/change_test.go::TestStatusCommitsOnlyAtBoundaries
+          given: a git repo with a local bare repository as `origin`, an agreed change, and another modified file
+          when: '`change status planned` runs, then the branch `rpir/<slug>` is created and `change status implementing` and `in-review` run; then the same in a copy with `rpir/` gitignored'
+          then: planned makes no commit and main's spec says planned; implementing and in-review each add one commit on `rpir/<slug>`, holding only change-folder files, pushed to the bare repository; main's spec still says planned and the other file is still modified; the gitignored copy sets each status and makes no commit
+        - name: cli/cmd/rpir/change_test.go::TestStatusAddsIntegrationWorktree
+          given: a clone with no integration worktree whose `origin` has the branch `rpir/<slug>`, and a second change with no integration branch anywhere
+          when: '`change status in-review` runs on the first, and `change status implementing` on the second'
+          then: the first adds `.worktrees/<slug>` from `origin/rpir/<slug>` and commits there; the second exits 1 naming `rpir/<slug>`
+        - name: cli/cmd/rpir/change_test.go::TestChangeEpicLinksBoth
+          given: two repositories, an epic in the first and a change in the second
+          when: '`rpir change epic <change> ../a#<epic folder>` runs, twice'
+          then: the change's spec has the epic line, the epic's changes lists the change once, and the first repository has one commit holding only the epic's spec
+        - name: cli/internal/project/config_test.go::TestFactoryNeedsTrackAndTracker
+          given: 'four projects with `factory: true`: one with `tracker: none`, one with `track: false` and `tracker: backlog`, one with `track: true` and `tracker: backlog` and no remote, one with both settings and a local bare repository as `origin`'
+          when: '`rpir list` runs in each'
+          then: the first exits 1 naming `tracker`, the second exits 1 naming `track`, the third exits 1 naming the remote `origin`, the fourth succeeds
+        - name: cli/cmd/rpir/change_test.go::TestCancelCommitsOnlyTheSpec
+          given: a git repo with a planned change and another modified file, and a second change with an integration worktree
+          when: '`change cancel` runs on each'
+          then: the first's spec says cancelled on main in one commit holding only the spec, with the other file still modified; the second's commit is on `rpir/<slug>` and main's spec for it is unchanged
+        - name: cli/cmd/rpir/change_test.go::TestWorksFromAWorktree
+          given: a change in the main checkout and a nested worktree under `.worktrees/`
+          when: '`rpir show <change>` runs with the worktree as its directory'
+          then: it reports the main checkout's state
+        - name: cli/cmd/rpir/import_test.go::TestImportsAndRefuses
+          given: one change with a spec at planned and no log, and one with a 0.7.x implement-state.json holding an unmerged milestone
+          when: '`rpir show` runs on each'
+          then: the first gets a log whose state is planned, and the second exits 1 with the finish-on-0.7.x message
+        - name: cli/cmd/rpir/import_test.go::TestImportFromIntegrationBranch
+          given: a clone with no log for a change whose main spec says planned and whose `origin/rpir/<slug>` spec says in-review, and a clone of a repository with no such remote branch
+          when: '`rpir show` runs in each'
+          then: the first imports in-review after fetching, the second imports planned
+        - name: cli/cmd/rpir/import_test.go::TestStaleRemoteBranchIgnored
+          given: a bare origin holding `rpir/foo` from an earlier squash-merged change `2026-11-30-foo`, and a new change `2027-01-05-foo` at planned on main with no log
+          when: '`rpir show` runs and then `change status implementing`'
+          then: show imports planned from main's spec, and change status exits 1 naming `rpir/foo` and makes no commit
+        - name: cli/cmd/rpir/list_test.go::TestEpicListsMissingChange
+          given: an epic whose `changes:` names one existing change and one folder that does not exist
+          when: '`rpir list` runs'
+          then: the epic lists the existing change with its status and the other as `(missing)`, and the command exits 0
+        - name: cli/cmd/rpir/list_test.go::TestEpicInShowAndList
+          given: 'two repositories, one holding an epic and one change, the other a change whose spec says `epic: ../a#<epic folder>`, both listed in the epic''s `changes:`'
+          when: '`rpir show` runs on the second change and `rpir list --json` in the first repository'
+          then: show prints the epic, and list prints the epic with both changes
+        - name: cli/internal/testtool/testtool_test.go::TestRequireFailsWhenRequired
+          given: a tool name not on PATH
+          when: '`Require` runs without and then with `RPIR_REQUIRE_TOOLS=1`'
+          then: the first skips naming the tool, the second fails
+        - name: cli/cmd/rpir/list_test.go::TestListJSON
+          given: three changes in different statuses
+          when: '`rpir list --json` runs'
+          then: it prints each change with its status and milestone counts
+        - name: tests/run.test.sh::go step fails the run
+          given: '`go` on PATH, and a copy of the repo with one Go test made to fail'
+          when: '`sh tests/run.sh` runs in each'
+          then: it runs `go test ./...` in `cli/`, passes on the real tree and exits non-zero on the copy; without `go` it prints a skipping line
+        - name: cli/internal/state/status_test.go::TestMilestoneStatusFromEvents
+          given: a table of event sequences, one per milestone status
+          when: each is derived
+          then: each yields its status, covering all eleven
+        - name: cli/internal/state/status_test.go::TestTimersAndRounds
+          given: a milestone with a lead round, a FAIL, a fix round and a PASS at known times
+          when: it is derived
+          then: implementing, verifying and fixing milliseconds and both round counts match the event times
+        - name: cli/internal/plan/sync_test.go::TestSyncInsertsEditsDrops
+          given: a running change and a plan that inserts a milestone between two others, edits a not-done one, and removes one never started
+          when: '`plan sync` runs'
+          then: the state has the new milestone with its edges, the edited contract flagged as changed, and the removed milestone gone
+        - name: cli/internal/plan/sync_test.go::TestSyncDropsStartedMilestone
+          given: a running change whose plan removes a milestone with a lead running
+          when: '`plan sync` runs, then `milestone cleaned` for it'
+          then: after sync the milestone is gone from the graph and listed under dropped with its lead, worktree and branch; after cleaned the dropped list is empty
+        - name: cli/internal/plan/sync_test.go::TestSyncRejectsDoneEdits
+          given: a plan that edits one done milestone and makes another depend on a new milestone, and a second plan that only renumbers a done milestone
+          when: '`plan sync` runs on each'
+          then: 'the first exits 1 naming both slugs and the log is unchanged; the second is accepted and the done milestone''s number is updated'
+        - name: cli/cmd/rpir/milestone_test.go::TestStartRefusedOnImportedImplementing
+          given: a change whose spec says implementing and whose log holds only an import
+          when: '`rpir milestone start` and `rpir repo add` run'
+          then: each exits 1 saying to finish implement on the machine that started it, and the log is unchanged
+        - name: cli/cmd/rpir/milestone_test.go::TestManualMilestone
+          given: a milestone whose criteria are all human
+          when: its dependencies finish, then `milestone done` runs
+          then: it is waiting-on-user, then done, and never had a lead
+        - name: cli/internal/hook/hook_test.go::TestHookBeforeLink
+          given: a subagent-start hook for an id no change has linked
+          when: '`agent add` links that id afterwards'
+          then: the change's log holds the agent-started event with its original time
+        - name: cli/internal/hook/hook_test.go::TestHookIsSilentAndFast
+          given: empty input, input without agent_id, malformed JSON, and an unlinked post-tool-use
+          when: each hook command runs
+          then: each exits 0 within 200 ms, prints nothing on stdout, and writes nothing to any log
+        - name: cli/internal/hook/hook_test.go::TestPostToolUseWritesActivity
+          given: a linked lead
+          when: a post-tool-use hook for it runs
+          then: activity.json holds its tool, summary and time, and the log is unchanged
+        - name: cli/internal/hook/hook_test.go::TestHookOutsideRpirProjectWritesNothing
+          given: a git repository with no rpir folder
+          when: each hook command runs there with a valid agent id
+          then: no file is created anywhere in the repository
+        - name: cli/cmd/rpir/agent_test.go::TestAgentAddSameLinkClearsContractChanged
+          given: a lead linked to a milestone flagged contractChanged
+          when: '`agent add` repeats the same slug and role'
+          then: it exits 0 and `rpir show --json` no longer flags the milestone
+        - name: cli/cmd/rpir/agent_test.go::TestAgentAddOnLinkedIdRefused
+          given: an id linked to one milestone as lead
+          when: '`agent add` links it to another milestone or as verifier'
+          then: it exits 1 naming the existing link
+        - name: cli/internal/state/derive_test.go::TestRebuildEqualsIncrementalRun
+          given: a log holding a hook before its link, a plan sync with an edited contract, outcomes, a block and a done milestone
+          when: state.json is deleted and rebuilt
+          then: it equals the incremental state.json byte for byte
+        - name: cli/internal/hook/hook_test.go::TestResumeIsANewRound
+          given: a linked lead whose start and stop hooks fire three times, with no outcome recorded
+          when: state is derived
+          then: the agent has three rounds, is idle after the last stop, and its milestone status still comes only from outcomes
+        - name: cli/internal/hook/hook_test.go::TestStopWithoutStartIgnored
+          given: a subagent-stop for an id that never had a subagent-start
+          when: the hook runs
+          then: nothing is written to any log or pending file
+        - name: cli/internal/plan/sync_test.go::TestSyncReadsIntegrationPlan
+          given: a change with an integration worktree whose plan.yaml adds a milestone that main's plan.yaml lacks
+          when: '`plan sync` runs from the main checkout'
+          then: the state has the added milestone
+        - name: cli/internal/claim/claim_test.go::TestClaimRace
+          given: two clones of a local bare repository, each with a different `claimLabel`
+          when: both run `rpir claim take <change> --stage implement` at the same time, over 5 rounds with a forced release between them
+          then: in each round exactly one exits 0, and the other exits 1 naming the winner's label
+        - name: cli/internal/claim/claim_test.go::TestOnlyHolderReleases
+          given: a claim taken by clone A of a local bare repository
+          when: clone B runs `claim release`, then `claim release --force`; and again with A's claim and A running `claim release`
+          then: B's plain release exits 1 naming A's label and the ref stays; B's forced release and A's release each remove the ref
+        - name: cli/cmd/rpir/claim_test.go::TestClaimShownInListAndShow
+          given: a claim taken with label `factory-1` and stage `implement`
+          when: '`rpir claim list`, `rpir list` and `rpir show <change>` run in another clone'
+          then: each shows the change as claimed by `factory-1` for implement, with its age
+        - name: cli/internal/claim/claim_test.go::TestClaimSkippedWithoutRemote
+          given: a git repository with no remote
+          when: '`claim take`, `claim release` and `claim list` run'
+          then: each prints a skipping line, exits 0, and no ref is created
+        - name: cli/internal/claim/claim_test.go::TestHolderRetakes
+          given: clone A holding the claim for a change at stage implement, its log's last `claim-taken` unreleased
+          when: A runs `claim take --stage review`
+          then: it exits 0, the ref points at a new commit whose message names review, and the push was leased on the old sha; a further `claim take --stage amend` prints held, exits 0 and leaves the ref unchanged
+        - name: cli/internal/claim/claim_test.go::TestBoundaryRefusedAfterForcedTakeover
+          given: clone A holding the claim, then clone B force-releasing it and taking it
+          when: A runs `change status in-review`
+          then: it exits 1 naming B's label and makes no commit
+        - name: cli/internal/claim/claim_test.go::TestBoundaryWithoutClaim
+          given: a clone with a bare `origin` and no claim anywhere
+          when: '`change cancel` runs'
+          then: it commits and exits 0
+        - name: cli/internal/claim/claim_test.go::TestClaimNeedsLabel
+          given: a user config with no `claimLabel` and a repository with a remote
+          when: '`claim take` runs'
+          then: it exits 1 naming `claimLabel` and nothing is pushed
+        - name: goreleaser check
+          given: the new configuration
+          when: '`goreleaser check` runs in `cli/`'
+          then: it reports the configuration valid
+        - name: goreleaser snapshot
+          given: the new configuration
+          when: '`goreleaser release --snapshot --clean` runs in `cli/`'
+          then: it builds four archives, and the darwin arm64 binary prints `rpir` and the snapshot version for `--version`
+        - name: "human: the release secret"
+          given: the kentra-rpir repository on GitHub
+          when: the user checks its Actions secrets
+          then: HOMEBREW_TAP_TOKEN is available to it
+      paths:
+        - cli/go.mod
+        - cli/go.sum
+        - cli/cmd/**
+        - cli/internal/events/**
+        - cli/internal/state/**
+        - cli/internal/spec/**
+        - cli/internal/project/**
+        - cli/internal/testtool/**
+        - templates/spec.md
+        - tests/run.sh
+        - tests/run.test.sh
+        - .github/workflows/ci.yml
+        - CLAUDE.md
+        - cli/internal/plan/**
+        - cli/internal/run/**
+        - cli/internal/hook/**
+        - cli/internal/claim/**
+        - cli/cmd/rpir/claim*.go
+        - cli/cmd/rpir/change*.go
+        - cli/cmd/rpir/list*.go
+        - cli/cmd/rpir/show*.go
+        - cli/cmd/rpir/plan*.go
+        - cli/cmd/rpir/repo*.go
+        - cli/cmd/rpir/milestone*.go
+        - cli/cmd/rpir/agent*.go
+        - cli/cmd/rpir/hook*.go
+        - cli/cmd/rpir/main.go
+        - cli/.goreleaser.yaml
+        - .github/workflows/release.yml
+        - README.md
+
+  - number: 2
+    slug: process-on-state
+    rules: [writing-for-agents]
+    goal: The plan and implement stages write all state through rpir, and plans stay open during implement; the plugin's hooks record agent lifecycle through rpir, and the graph pane draws only from state.json and activity.json; implement runs on into self-review, review records findings, and complete closes the change
+    repo: .
+    depends-on: [cli]
+    description: |
+      Why: until the stages call `rpir`, the log is empty; this milestone
+      removes every hand edit of state (R3).
+      Views must survive the session that wrote the state, and
+      transcripts stop being a source of state (R26, R27); the hooks are the
+      reliable source of agent start and stop (R8, R9).
+      The change should reach the user's review only when the report
+      and self-review are done, and one command should close it (R20–R25).
+
+      Scope: `skills/plan/SKILL.md`, `skills/implement/` (SKILL.md and its
+      prompts), `skills/review/SKILL.md` (status lines, then the stage-flow
+      rework later in this milestone), `scripts/stage-start.sh` and its test,
+      `tests/demo.test.sh` and `tests/demo/`, `docs/process.md`, `README.md`,
+      `templates/user-config.yaml` (the `claimLabel` key),
+      `.claude-plugin/plugin.json` (version 0.8.0).
+      `hooks/hooks.json`, `hooks/*.ts`, `hooks/register.tsx`,
+      `hooks/test/`, `types/index.d.ts`, and the prompt first-line pin in
+      `tests/check-templates.sh`.
+      New `skills/self-review/SKILL.md` and `skills/complete/SKILL.md`;
+      `skills/implement/SKILL.md` (its Finish starts self-review; the audit
+      launch moves to self-review); `skills/review/SKILL.md` (records
+      findings, no longer runs the retro); `templates/config.yaml` and
+      `templates/impl-report.md` if the report has a template, else the
+      report shape in the implement skill; `tests/check-templates.sh` (the
+      new config keys); `docs/process.md`; `.claude-plugin/plugin.json` stays 0.8.0.
+
+      Interfaces used: the `rpir` command line in the plan description;
+      `state.json` and `activity.json` as in the plan description.
+
+      Interfaces provided:
+      - `selfReview.reviewers` in `rpir/config.yaml`: a list of
+        `{skill | agent, args}`; the default is one entry running today's
+        `audit` (R22).
+      - The finding shape, as a table row in `impl-report.md`: id (`S<n>` in
+        "Self-review", `R<n>` in "Review"), source, severity, location, text,
+        resolution (`fixed <sha>` or `declined: <reason>`).
+
+      Decisions:
+      - `stage-start.sh` checks `rpir --version` is 0.8.0 or later and exits
+        3 with `kentra-rpir needs rpir 0.8.0 or later: brew install kentra-io/tap/rpir`.
+      - Plan runs `rpir change create` for a new change and `rpir change
+        status` for agreed and planned; it never edits `status:`. It runs
+        `rpir change epic <change> <repo>#<epic>` when the user names the
+        change's epic (R37).
+      - `stage-start.sh` runs `rpir list`; when that exits 1 (a
+        factory-managed project without tracked mode, the Backlog.md
+        tracker or a remote, R41) it exits 3 with rpir's message.
+      - Claims (R43, R46). `stage-start.sh` takes optional
+        `--change <change> --stage <stage>`; given them, it runs
+        `rpir claim take <change> --stage <stage>` and exits 3 with rpir's
+        message when that exits 1 (held elsewhere, or no `claimLabel`).
+        `claim take` exits 0 with a skipping line when the repository has no
+        remote, so only projects with a remote, which every factory-managed
+        one has, can be refused. Plan passes them when it starts on an
+        existing change, implement and review always; each stage runs
+        `rpir claim release <change>` at its end (implement at the end of
+        self-review). A stage
+        stopped by the user releases its claim too.
+      - The user config gains `claimLabel: ""` (a machine label such as
+        `factory-1` or `workstation`, never a hostname or username), and the
+        first-run questions in docs/process.md's "The user config" gain a
+        fifth: the label for this machine (R45).
+      - Implement: creates the integration worktree and runs `rpir repo add`
+        first, then `rpir change status implementing`, which commits and
+        pushes on the integration branch (R5); main's spec stays planned.
+        `rpir repo head`; `rpir milestone start`;
+        `rpir agent add` right after each dispatch; `rpir agent outcome` on
+        each hand-back and verdict; `rpir milestone done` after each merge;
+        `rpir milestone block`. It reads `rpir show --json` instead of
+        `implement-state.json`, which is no longer written; the "State file"
+        section of `docs/process.md` describes the log instead.
+      - Implement runs `rpir plan sync` before each scheduling pass. A
+        milestone flagged `contractChanged` gets the new contract sent to its
+        running lead with SendMessage, then `rpir agent add <change> <slug>
+        <lead-id> --role lead`, which clears the flag (R17). For each entry
+        under `dropped`, it stops the lead (TaskStop), removes the worktree
+        and deletes the branch, then runs `rpir milestone cleaned` (R15). A manual milestone gets no lead;
+        the orchestrator tells the user it waits on them (R18).
+      - A plan amend runs `stage-start.sh --change <change> --stage amend`.
+        When this machine already holds the change's claim, `rpir claim
+        take` prints `held` and exits 0, and the amend releases the claim at
+        its end only when `claim take` printed `taken`; when another machine holds it, the amend is refused like
+        any stage (R43).
+      - Edits during implement: spec and plan edits happen on the
+        integration branch, in its worktree, get `milestoned-plan-dag
+        validate` and a background diff review that does not pause
+        implement, and are committed there as `plan: amend <title>` and
+        pushed when there is a remote (R16, R19). The plan skill documents
+        this as "amend during implement". docs/process.md's commit points
+        become the boundary table of spec R5.
+      - Implement never reports the change complete; after the last merge
+        it writes `impl-report.md` and calls `rpir change step report`
+        (R20).
+      - The process doc and README stop saying the pane rebuilds the run
+        from transcripts, and say it reads `state.json`.
+      - `docs/process.md` links to `docs/tracker.md` (written in milestone 3)
+        from its configuration section.
+      - `tests/demo.test.sh` builds `cli/` with `go build -o <tmp>/rpir
+        ./cmd/rpir`, puts it first on PATH, and prints a skipping line
+        without `go`.
+      - `hooks.json` adds `SubagentStart`, `SubagentStop` and `PostToolUse`
+        command hooks: `command -v rpir >/dev/null 2>&1 && rpir hook <kind> || true`,
+        so a missing binary never shows an error in any session.
+      - The pane finds the change whose `state.json` has status implementing
+        (else the newest `updatedAt`), reads `state.json` and `activity.json`
+        on each refresh, and draws the eleven statuses, the timers, rounds
+        and each running agent's last tool. Click-to-open uses the agent ids
+        in `state.json`.
+      - The pane shows nothing for a `state.json` whose `schema` it does not
+        know (R1).
+      - Deleted: transcript parsing (`reconcile`, outcome, merge and
+        dispatch parsing), the `$.store` copy of the run, the reads of
+        `.local/sessions` and `implement-state.json`, and their tests. The
+        first-line pin in `check-templates.sh` and `tracker.test.ts` goes
+        with them.
+      - Implement, after `impl-report.md`, invokes the self-review skill
+        itself (R20). Self-review calls `rpir change step self-review`, runs
+        each configured reviewer, sends each finding to a fix round or
+        declines it with a reason, appends the findings, and only when all
+        are settled runs `rpir change status in-review` (one commit on the
+        integration branch with the status and `impl-report.md`, pushed),
+        runs `rpir claim release <change>`, and tells the user the change is
+        ready for their review (R21, R23, R43). The change stays
+        implementing until then; there is no self-review column.
+      - Review records each correction the user asks for as an `R<n>` row
+        with its resolution (R24).
+      - `complete` (R25, R43): runs `stage-start.sh` with
+        `--change <change> --stage complete`, so it holds the claim, and
+        releases it after the retro's commit or after the retro fails. On a change in-review it runs `rpir change
+        status <change> done --message 'complete: <title>'`, which commits
+        the status and the review findings on the integration branch and
+        pushes it; main's spec stays planned until the user's squash merge.
+        It then starts the spec-retro workflow in the background; when the
+        retro finishes it commits its report in the change folder on the
+        integration branch and pushes, or on main as `retro: <title>` when
+        the branch has already merged (R25), and then releases the claim; a
+        failed retro releases it too. Cleanup, on the first run, removes
+        every milestone worktree and branch at once, since they are merged
+        into the integration branch. Once the integration branch is merged
+        into the main checkout's current branch (`git branch --merged`) or
+        its pull request is merged (`gh pr view --json state` says MERGED,
+        when `gh` is available), it removes the integration worktree and
+        deletes the integration branch, and `origin/rpir/<slug>` when there
+        is a remote; until then it keeps those two and
+        tells the user to merge the integration branch and run `complete`
+        again. On a change already done,
+        `complete` does only the cleanup, and still refuses any other
+        status. A failed retro leaves the change done.
+
+      Risks:
+      - P1: the integration branch must never touch `backlog/`, and no
+        skill step edits the spec or plan in main after implement starts; either
+        would make the merge conflict. The lead and verifier prompts' first lines are pinned by
+        `tests/check-templates.sh`; leave them unchanged until the pin is
+        removed with the transcript parsing later in this milestone.
+      - P6 was untested in interactive sessions and for SendMessage to
+        a running agent (re-check queued); a missing start-stop pair leaves a
+        round count low, and the status still comes from `agent outcome`. P5:
+        the pane reads files the way it reads `.local/sessions` today. The
+        1-second ticker stays for timers of running agents.
+    deliverables: |
+      skills/plan/SKILL.md; skills/implement/SKILL.md and prompt files;
+      skills/review/SKILL.md; scripts/stage-start.sh;
+      tests/stage-start.test.sh; tests/demo.test.sh; tests/demo/**;
+      docs/process.md; README.md; templates/user-config.yaml;
+      .claude-plugin/plugin.json.
+      hooks/hooks.json; hooks/plan.ts, hooks/tracker.ts, hooks/layout.ts,
+      hooks/register.tsx (rewritten or removed as the lead decides);
+      hooks/test/*; types/index.d.ts; tests/check-templates.sh.
+      skills/self-review/SKILL.md; skills/complete/SKILL.md;
+      skills/implement/SKILL.md; skills/review/SKILL.md;
+      templates/config.yaml; tests/check-templates.sh; docs/process.md;
+      README.md (the stage list).
+    contract:
+      check: sh tests/run.sh
+      criteria:
+        - name: tests/stage-start.test.sh::rpir version gate
+          given: no rpir, an rpir printing 0.7.9, and one printing 0.8.0 on PATH
+          when: stage-start.sh runs
+          then: the first two exit 3 with the install line and the third passes
+        - name: tests/stage-start.test.sh::factory project needs tracking
+          given: 'a project whose rpir/config.yaml says `factory: true` and `tracker: none`, with an rpir 0.8.0 on PATH'
+          when: stage-start.sh runs
+          then: it exits 3 with a line naming `tracker`
+        - name: tests/stage-start.test.sh::amend under a held claim
+          given: an rpir 0.8.0 stub that records `claim take` and `claim release` calls, and an implementing change whose claim this machine holds
+          when: stage-start.sh runs with `--change <change> --stage amend` and the stub's `claim take` prints `held`, then again with a stub whose `claim take` exits 1 with "claimed by factory-1"
+          then: the first passes and the stub recorded no `claim release`; the second exits 3 naming factory-1
+        - name: tests/stage-start.test.sh::stage needs the claim
+          given: an rpir 0.8.0 stub on PATH whose `claim take` exits 1 with "claimed by factory-1", and one whose `claim take` exits 0
+          when: stage-start.sh runs with `--change <change> --stage implement` against each
+          then: the first exits 3 with a line naming factory-1, the second passes, and both stubs record the `claim take` call with the change and stage
+        - name: "human: a stage hands the claim on"
+          given: the demo project pushed to a local bare repository and a `claimLabel` set
+          when: the user runs implement on the demo change, then `rpir claim list` during and after the run
+          then: the claim is listed with the label and stage implement during the run and is gone after it
+        - name: 'human: plan links the epic'
+          given: a new change in the demo project that the user says belongs to the demo epic
+          when: plan runs to approval
+          then: the epic's `changes:` lists the change and the change's spec has its `epic:` line
+        - name: tests/demo.test.sh::demo change has a log
+          given: the demo project built by run-demo.sh
+          when: '`rpir show` runs on its change'
+          then: it reports planned, and the spec's status line says planned
+        - name: tests/check-forbidden.sh::no hand-edited state
+          given: skills/, docs/process.md and README.md at the milestone's head
+          when: 'check-forbidden.sh runs its new patterns, with per-pattern scopes: `implement-state\.json` over skills/ and README.md, and `(^|[^a-z])(sets?|edits?|marks?)( the spec.s)? `status: [a-z-]+`` over skills/, docs/process.md and README.md'
+          then: 'neither matches (the second matches 11 lines at the base), and its self-test fails on an added line "Set the spec''s `status: implementing`."'
+        - name: "human: a contract change reaches the running lead"
+          given: a demo run with a milestone's lead running
+          when: the user edits that milestone's criteria in plan.yaml in the integration worktree, and then edits a requirement in spec.md there
+          then: 'after a background diff review (R19) of each edit, the edits are committed on the integration branch as `plan: amend <title>`, main''s plan.yaml is unchanged, the lead receives the new contract, and `rpir show --json` no longer flags it'
+        - name: "human: a removed milestone is dropped"
+          given: a demo run with a milestone's lead running
+          when: the user removes that milestone from plan.yaml in the integration worktree
+          then: the lead is stopped, its worktree and branch are gone, and `rpir show --json` has no `dropped` entry
+        - name: "human: an implement run on the demo"
+          given: the demo project and this plugin build loaded with --plugin-dir
+          when: the user plans an amend mid-run that inserts a milestone between two others, and the run continues
+          then: '`rpir show` lists the inserted milestone, the orchestrator schedules it after its dependencies, and no state file was edited by hand'
+        - name: hooks/test/state.test.ts::draws every status from state.json
+          given: a state.json fixture with one milestone in each of the eleven statuses
+          when: the pane renders
+          then: each milestone shows its status, timers and rounds as in the fixture
+        - name: hooks/test/state.test.ts::running agent shows its last tool
+          given: a state.json with a running lead and an activity.json entry for it
+          when: the pane renders
+          then: that milestone shows the tool summary
+        - name: hooks/test/state.test.ts::no transcript reads
+          given: an engine stub that fails any session.messages call
+          when: the pane loads and refreshes
+          then: it renders from the files and never calls session.messages
+        - name: tests/check-templates.sh::hooks.json declares the rpir hooks
+          given: hooks/hooks.json
+          when: check-templates.sh runs
+          then: it finds the three hook entries, each guarded by `command -v rpir`
+        - name: "human: pane after the orchestrator ends"
+          given: a demo run stopped mid-milestone and a new Claude Code session in the project
+          when: the user opens the pane
+          then: it shows the same milestones, statuses and timers as before
+        - name: tests/check-templates.sh::self-review keys
+          given: templates/config.yaml
+          when: check-templates.sh runs
+          then: it requires `selfReview.reviewers` with the audit default
+        - name: "human: run to the user's review"
+          given: the demo project with a two-milestone plan
+          when: the user runs implement and does not intervene
+          then: the session writes impl-report.md, runs self-review, appends its S-findings with resolutions, sets in-review, and only then reports the change ready for review
+        - name: "human: review records a correction"
+          given: the demo change in review
+          when: the user asks for one correction
+          then: impl-report.md gains an R1 row whose resolution is `fixed <sha>`
+        - name: "human: complete with an unmerged branch"
+          given: the demo change in review, its branch not merged
+          when: the user runs /kentra-rpir:complete
+          then: the integration branch's spec says done in a `complete:` commit, main's spec still says planned, every milestone worktree and branch is removed, the integration worktree and branch are kept, and the session tells the user to merge and run complete again
+        - name: "human: complete with a failing retro"
+          given: the demo change in review and the retro workflow made to fail
+          when: the user runs /kentra-rpir:complete
+          then: the integration branch's spec still says done
+        - name: "human: complete, merge, complete again"
+          given: the demo change in review with one correction recorded as R1, pushed to a local bare repository
+          when: the user runs /kentra-rpir:complete, merges the integration branch into main with `git merge --no-ff` (a squash merge is detected only through its pull request), and runs /kentra-rpir:complete again
+          then: the first run commits done and the R1 row on the integration branch in a `complete:` commit, pushes it, removes every milestone worktree and branch, and starts the retro, whose report is then committed on the integration branch; after the merge main's spec says done; the second run makes no commit and removes the integration worktree, the merged integration branch and `rpir/<slug>` on the bare repository; no claim is left in `rpir claim list`
+      paths:
+        - skills/plan/**
+        - skills/implement/**
+        - skills/review/**
+        - scripts/stage-start.sh
+        - tests/stage-start.test.sh
+        - tests/demo.test.sh
+        - tests/demo/**
+        - tests/check-forbidden.sh
+        - docs/process.md
+        - README.md
+        - templates/user-config.yaml
+        - .claude-plugin/plugin.json
+        - hooks/**
+        - types/**
+        - tests/check-templates.sh
+        - skills/self-review/**
+        - skills/complete/**
+        - templates/config.yaml
+        - templates/impl-report.md
+
+  - number: 3
+    slug: backlog-adapter
+    rules: [writing-for-agents]
+    goal: With tracker backlog, every change is a Backlog.md task that follows its state
+    repo: .
+    depends-on: [process-on-state]
+    description: |
+      Why: a standalone user gets a board, and the factory gets
+      `backlog task list --json`, without the core depending on it (R28–R34).
+
+      Scope: `cli/internal/tracker/`; `cli/cmd/rpir/tracker*.go`; a hook in
+      the state write path of `cli/internal/state/` or `cli/cmd/rpir/` that
+      calls the projector after every append; `scripts/commit-change.sh` and
+      `tests/commit-change.test.sh`; `templates/config.yaml` (the `backlog`
+      tracker value); `tests/check-templates.sh`; new `docs/tracker.md`;
+      `skills/plan/SKILL.md` (setup: `rpir tracker init` on first use with
+      tracker backlog, `rpir tracker link` for a Backlog.md task the lead created);
+      `skills/complete/SKILL.md` and `docs/process.md` (the boundary commits reach
+      `rpir tracker commit` through `change status`, `change cancel` and
+      `commit-change.sh`; no skill calls it; live state stays on the running
+      machine, R33, R39); `tests/check-forbidden.sh` (R38); `.github/workflows/ci.yml`
+      (installs Backlog.md 1.57.4).
+
+      Interfaces provided:
+      - `cli/internal/tracker`: `Project(root string, s State) error`;
+        `Init(root string) error`; `Link(root, change, ref string) error`
+        (`ref` is `<repo>#<task id>`); `SyncAll(root string) error`;
+        `Commit(root, change, message string) error`.
+      - `rpir tracker commit <change> <message>`: commits only the change's
+        task file, on the main checkout of the board's repository, and
+        pushes it when that repository has a remote (R33). It is called at
+        each stage boundary only: `commit-change.sh` at plan approval (when
+        the board is in the change's own repository, the task file goes into
+        the plan commit instead); `change status` after its branch commit
+        for implementing, in-review and done; and `change cancel` (when the
+        change has no integration branch and the board is in its own
+        repository, one main commit holds the spec and the task file). No
+        task file is ever committed on an integration branch. Before each
+        commit it calls `claim.CheckHolder` (milestone 1, R44), and it pushes
+        after `git pull --rebase --autostash`, retrying once; a push that
+        still fails warns and keeps the commit local (R33, P1).
+      - `claim release` restores the change's task file
+        (`git checkout -- <file>` in the board's main checkout) when it is
+        still modified, after any boundary commit (R33).
+
+      Decisions:
+      - On only when the change's own project's `rpir/config.yaml` says
+        `tracker: backlog` (R28). A target board with no `backlog/config.yml`
+        gets a warning naming its repository and nothing is written.
+      - An epic's Backlog.md milestone id is kept in the epic spec's
+        `issue:` as `.#m-N`. A change whose `epic:` names a missing folder
+        gets a warning from `rpir show` and its Backlog.md task goes on its
+        own board (R31).
+      - `tracker init`: `backlog init --integration-mode none`, then the
+        columns Backlog, Drafting, Agreed, Planned, Implementing, In review,
+        Done, and `check_active_branches: false` (R29, P7).
+      - Projection (R30): column from the change status (draft→Drafting,
+        agreed→Agreed, planned→Planned, implementing→Implementing,
+        in-review→In review, done and cancelled→Done, plus the label
+        `cancelled`); checklist items `<slug>: <status>` re-sent whole in
+        plan order, then each done milestone checked (P2); labels
+        `tier:<tier>`, and `waiting:owner` while a milestone is
+        waiting-on-user or the change is in-review. Every projection edits
+        the task file in the main checkout and never commits it (R39).
+      - Assignee (R45): while this machine's log holds a `claim-taken` with
+        no later `claim-released`, the projection sets the Backlog.md
+        task's assignee to its label (`backlog task edit -a <label>`, and
+        `-a ""` to clear, per 1.57.4's `task edit --help`).
+      - A projection on a machine whose log for the change holds only the
+        import changes only the column and labels and keeps the committed
+        checklist; a done change gets every item checked (R33).
+      - Where a Backlog.md task lives (R31): on the board of the change's epic, the
+        `backlog/` of the repository `epic:` names, run with `BACKLOG_CWD`
+        set to that repository's main checkout; with no epic, on the change's
+        own board. The Backlog.md task carries the epic as its Backlog.md milestone,
+        always by its id `m-N`, never its title, since a title does not
+        survive a rename across checkouts (P9). The milestone is created with
+        `backlog milestone add` and its file is committed with the first
+        Backlog.md task commit that needs it. The change folder's spec goes in the
+        Backlog.md task's `references` (`--ref`), which `task list --json` returns.
+        `issue:` holds `<repo>#<task id>`. `tracker link` writes `issue:`
+        in the integration worktree's spec when one exists, else main's
+        (R16).
+      - `change create` makes a Backlog.md task when the spec has no `issue:` and
+        writes it there (R31). `tracker sync` (R32) first runs `git fetch`
+        in the change's and the board's repositories; when either has
+        anything to pull it warns naming the repository and does nothing.
+        Otherwise it only creates: a Backlog.md task for each change that is
+        not done or cancelled and has none, or whose task file is gone
+        (under a new id written to `issue:` where `tracker link` writes it, R16:
+        in the integration worktree when the change has an integration
+        branch, committed and pushed there; sync skips, with a warning, a
+        change whose claim another machine holds), and the Backlog.md milestone
+        for each epic whose `issue:` is empty or names a missing one; an
+        epic gets no Backlog.md task. It commits what it created, one commit
+        per repository holding only those files (task, milestone and spec
+        files), and pushes when there is a remote. It never re-projects or
+        edits an existing Backlog.md task.
+      - `check-forbidden.sh` gains a pattern for Backlog.md's milestone
+        outside `cli/internal/tracker/` and `docs/tracker.md` (R38).
+      - A projection failure warns on stderr and the state command still
+        exits 0; `tracker sync` re-projects every change (R32). Backlog.md's
+        "is being modified by another process" is retried three times with a
+        short backoff before it counts as a failure, since parallel
+        milestones project one Backlog.md task.
+      - `backlog --version` below 1.57.4 is a warning naming the minimum, and
+        the projection is skipped (R34).
+
+      Risks: P9 (Backlog.md milestones) decides how an epic is projected.
+      Cross-repository paths resolve only where checkouts keep the same
+      layout (R39). P2 rests on 1.57.4; a newer Backlog.md may change the checklist
+      flags, which `tracker sync` makes recoverable.
+    deliverables: |
+      cli/internal/tracker/ with tests; cli/cmd/rpir/tracker.go and test;
+      the projector call in the state write path; scripts/commit-change.sh;
+      tests/commit-change.test.sh; templates/config.yaml;
+      tests/check-templates.sh; docs/tracker.md; skills/plan/SKILL.md;
+      skills/complete/SKILL.md; docs/process.md; tests/check-forbidden.sh;
+      .github/workflows/ci.yml.
+    contract:
+      check: sh tests/run.sh
+      criteria:
+        - name: cli/internal/tracker/tracker_test.go::TestBacklogTaskFollowsLifecycle
+          given: Backlog.md 1.57.4 on PATH and a project with tracker backlog
+          when: a change goes from create through planned, two milestones done, in-review and done
+          then: after each step `backlog task list --json` shows the Backlog.md task's column, checklist counts and labels for that state
+        - name: cli/internal/tracker/tracker_test.go::TestCancelledIsDoneWithLabel
+          given: a planned change with a Backlog.md task
+          when: it is cancelled
+          then: the Backlog.md task is in Done with the label cancelled
+        - name: cli/internal/tracker/tracker_test.go::TestProjectionFailureNeverFailsState
+          given: a `backlog` on PATH that always exits 1
+          when: '`change status agreed` runs'
+          then: it exits 0, the state and spec say agreed, and stderr carries the warning
+        - name: cli/internal/tracker/tracker_test.go::TestOffWithoutTrackerKey
+          given: a project with tracker none and a `backlog` stub that records calls
+          when: a change runs its whole lifecycle
+          then: the stub was never called
+        - name: tests/commit-change.test.sh::Backlog.md task committed in its repository
+          given: tracker backlog, a planned change whose Backlog.md task is on its epic's board in a sibling repository, and another modified file there
+          when: commit-change.sh runs
+          then: the change's repository has the change-folder commit, and the sibling repository has one commit holding only the Backlog.md task file
+        - name: tests/commit-change.test.sh::Backlog.md task in the plan commit
+          given: tracker backlog and a planned change whose Backlog.md task is on its own repository's board
+          when: commit-change.sh runs
+          then: one commit holds the change folder and the Backlog.md task file, and no second commit is made
+        - name: "human: complete commits the final Backlog.md task"
+          given: the demo project with tracker backlog and its change in review
+          when: the user runs /kentra-rpir:complete
+          then: main gets one commit holding only the Backlog.md task file, in Done, and the integration branch's `complete:` commit holds no file under backlog/
+        - name: cli/internal/tracker/tracker_test.go::TestBacklogTaskOnEpicBoard
+          given: two repositories, an epic in the first, and a change in the second whose spec names it
+          when: '`change create` runs on the change'
+          then: the Backlog.md task is in the first repository's backlog under the epic's Backlog.md milestone, the second has no Backlog.md task, and the spec's issue reads `../<first>#<task id>`
+        - name: cli/internal/tracker/tracker_test.go::TestSyncCreatesAndRecreates
+          given: tracker backlog turned on in a project with an agreed change, a done change, an epic, and a planned change whose task file was deleted
+          when: '`rpir tracker sync` runs'
+          then: the agreed change gets a Backlog.md task, the done change gets none, the epic gets a Backlog.md milestone and no Backlog.md task, the planned change gets a new Backlog.md task whose id is in its issue, and one new commit holds exactly the created task and milestone files and the changed specs
+        - name: cli/internal/tracker/tracker_test.go::TestSyncRecreatesOnBranch
+          given: an implementing change with an integration worktree whose task file was deleted on the board's main
+          when: '`tracker sync` runs'
+          then: a new task exists, its id is in the integration worktree's spec committed on the integration branch, and main's spec is unchanged
+        - name: cli/internal/tracker/tracker_test.go::TestSyncTwiceChangesNothing
+          given: a project after one `tracker sync`, with an epic and two changes
+          when: '`tracker sync` runs again'
+          then: one Backlog.md milestone and one Backlog.md task per change exist, the epic's issue is unchanged, and git status is clean
+        - name: cli/internal/tracker/tracker_test.go::TestSyncNeverRewritesExisting
+          given: an up-to-date clone with an implementing change whose committed Backlog.md task is in Planned with a stale checklist
+          when: '`tracker sync` runs'
+          then: the task file is byte for byte unchanged and no commit is made
+        - name: cli/internal/tracker/tracker_test.go::TestSyncRefusesWhenBehind
+          given: a clone one commit behind its upstream, with a change whose Backlog.md task file is missing and an epic with an empty issue
+          when: '`tracker sync` runs'
+          then: it warns that the repository is behind, creates no Backlog.md task or milestone, edits no issue, and makes no commit
+        - name: cli/internal/tracker/tracker_test.go::TestAssigneeFromClaim
+          given: Backlog.md 1.57.4, two clones of a local bare repository sharing a board, and clone A taking the claim for a change with label `factory-1`
+          when: A runs `change status implementing`, B pulls and runs `tracker sync`, then A releases the claim
+          then: A's implementing task commit carries assignee factory-1, B's task file after the pull shows it and sync leaves it untouched with no new commit, and after the release A's task file equals the committed version
+        - name: cli/internal/tracker/tracker_test.go::TestMissingEpicFallsBack
+          given: a change whose epic names a folder that does not exist
+          when: '`rpir show` and then `change create` run'
+          then: show warns naming the epic, and the Backlog.md task is on the change's own board
+        - name: cli/cmd/rpir/change_test.go::TestBacklogTaskNeverOnBranch
+          given: tracker backlog, a planned change with an integration worktree, and its committed Backlog.md task on its own repository's board
+          when: '`change status implementing` and `in-review` run'
+          then: the integration branch's new commits hold no file under backlog/, and main has one new commit per status holding only the task file, the last one in In review
+        - name: cli/internal/tracker/tracker_test.go::TestReleaseRestoresTaskFile
+          given: tracker backlog, a claimed implementing change whose task file has uncommitted milestone progress
+          when: '`rpir claim release` runs'
+          then: the task file equals its committed version and git status in the board's repository is clean
+        - name: cli/internal/tracker/tracker_test.go::TestImportOnlyKeepsChecklist
+          given: a clone whose log for an in-review change holds only the import, and the committed task with two of three items checked
+          when: '`change status done` projects'
+          then: the task is in Done with all three items checked, and before that a projection kept the two checks
+        - name: tests/check-forbidden.sh::Backlog.md milestone and card stay out
+          given: 'a copy of the repo with a line naming a Backlog.md milestone added to skills/plan/SKILL.md, and one with the word card added to docs/process.md; the card pattern is `\bcards?\b` over skills/, docs/, cli/ and hooks/'
+          when: check-forbidden.sh runs on the copy and on the real tree
+          then: the copy fails naming the line, and the real tree passes
+        - name: cli/internal/tracker/tracker_test.go::TestCreateWritesIssue
+          given: tracker backlog and a new change whose spec has no issue
+          when: '`change create` runs'
+          then: a Backlog.md task exists in Drafting and its id is in the spec's issue line
+        - name: cli/internal/tracker/tracker_test.go::TestCreateKeepsLinkedBacklogTask
+          given: a spec whose issue already names a Backlog.md task
+          when: '`change create` runs'
+          then: no new Backlog.md task exists and issue is unchanged
+        - name: cli/internal/tracker/tracker_test.go::TestRetriesConcurrentEdit
+          given: a `backlog` stub that fails twice with "is being modified by another process" then succeeds, and one that fails four times
+          when: a state change projects with each
+          then: with the first the Backlog.md task is written and nothing is printed; with the second it warns and exits 0
+        - name: cli/internal/tracker/tracker_test.go::TestLinkExistingBacklogTask
+          given: a Backlog.md task created with `backlog task create` and a change without issue
+          when: '`rpir tracker link <change> .#<task-id>` runs'
+          then: the spec's issue holds the id and the Backlog.md task follows the change's state from then on
+        - name: cli/internal/tracker/tracker_test.go::TestOldBacklogWarnsAndSkips
+          given: a `backlog` stub printing version 1.50.0
+          when: a state change runs
+          then: it exits 0, warns naming 1.57.4, and makes no projection call
+        - name: cli/cmd/rpir/change_test.go::TestCancelCommitsSpecAndBacklogTask
+          given: tracker backlog, a planned change with no integration branch, and an implementing change with an integration worktree, each with a Backlog.md task on its own repository's board
+          when: '`change cancel` runs on each'
+          then: for the first one main commit holds the spec and the task file and nothing else; for the second the spec is committed on the integration branch and main gets one commit holding only the task file
+        - name: cli/internal/tracker/tracker_test.go::TestTrackerCommitRebasesOntoMovedMain
+          given: origin/main one commit ahead of the board's main checkout, with the task file and another file modified there
+          when: '`rpir tracker commit` runs'
+          then: the commit is pushed on top of origin's commit and the other file is still modified
+        - name: cli/internal/tracker/tracker_test.go::TestUninitialisedBoardWarns
+          given: an epic repository with no backlog/config.yml and a change that names the epic
+          when: '`change create` runs'
+          then: it warns naming that repository, writes nothing there, and exits 0
+        - name: cli/internal/tracker/tracker_test.go::TestInitWritesNoAgentFiles
+          given: an empty git repo
+          when: '`rpir tracker init` runs'
+          then: only `backlog/config.yml` is written, with the seven columns and check_active_branches false; no AGENTS.md, CLAUDE.md or git hooks
+      paths:
+        - cli/internal/tracker/**
+        - cli/internal/state/**
+        - cli/cmd/rpir/**
+        - scripts/commit-change.sh
+        - tests/commit-change.test.sh
+        - templates/config.yaml
+        - tests/check-templates.sh
+        - tests/check-forbidden.sh
+        - docs/tracker.md
+        - docs/process.md
+        - skills/plan/**
+        - skills/complete/**
+        - .github/workflows/ci.yml

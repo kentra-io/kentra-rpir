@@ -32,7 +32,7 @@ founder:
   plan together before you approve, and a diff review follows each edit of
   substance. An advisor checks a spike's conclusion on a critical premise.
 - **Milestone leads.** Milestones from the plan's DAG run in parallel git
-  worktrees. An Opus lead per milestone turns it into briefs for fresh Sonnet
+  worktrees. An Opus lead per milestone turns it into briefs for fresh Opus
   implementers, and a fresh verifier checks each milestone before it merges.
 - **The process records itself.** The planning sessions are kept as a trimmed,
   redacted log in the change folder; the retro reads every session's transcript,

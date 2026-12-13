@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Orchestrates the implement stage of a kentra-rpir change — a persistent Opus lead per milestone running fresh Sonnet implementers, parallel milestones in git worktrees, a fresh contract verifier per milestone, fix rounds back to the same lead, merges into an integration branch, an escalation ladder, and impl-report.md. Use when a plan, or a small-tier spec, is approved and the user wants it built.
+description: Orchestrates the implement stage of a kentra-rpir change — a persistent Opus lead per milestone running fresh Opus implementers, parallel milestones in git worktrees, a fresh contract verifier per milestone, fix rounds back to the same lead, merges into an integration branch, an escalation ladder, and impl-report.md. Use when a plan, or a small-tier spec, is approved and the user wants it built.
 ---
 
 # implement — the implement stage of kentra-rpir

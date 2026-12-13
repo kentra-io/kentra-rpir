@@ -126,6 +126,14 @@ func claimedBy(root, change string) error {
 	return fmt.Errorf("%s is claimed by %s for %s since %s", h.Change, h.Label, h.Stage, h.At.Format(time.RFC3339))
 }
 
+// pushFailed reports a lost lease as a claim held by someone else, and any other push failure as itself.
+func pushFailed(root, change string, pushErr error) error {
+	if remote, err := remoteSHA(root, change); err == nil && remote != "" {
+		return claimedBy(root, change)
+	}
+	return pushErr
+}
+
 // Held reports whether this machine's log claim is still the remote's.
 func Held(root, change string) (bool, error) {
 	if !project.HasRemote(root) {
@@ -177,7 +185,7 @@ func Take(root, change, stage string) (Claim, error) {
 	}
 	r := ref(change)
 	if _, err := git(root, "push", "--force-with-lease="+r+":"+lease, "origin", sha+":"+r); err != nil {
-		return Claim{}, claimedBy(root, change)
+		return Claim{}, pushFailed(root, change, err)
 	}
 	if err := record(root, change, "claim-taken", map[string]any{"stage": stage, "sha": sha, "label": label}); err != nil {
 		return Claim{}, err
@@ -212,7 +220,7 @@ func Release(root, change string, force bool) error {
 	}
 	r := ref(change)
 	if _, err := git(root, "push", "--force-with-lease="+r+":"+lease, "origin", ":"+r); err != nil {
-		return claimedBy(root, change)
+		return pushFailed(root, change, err)
 	}
 	return record(root, change, "claim-released", map[string]any{})
 }

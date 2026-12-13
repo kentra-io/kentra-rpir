@@ -232,3 +232,16 @@ func TestClaimNeedsLabel(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 }
+
+func TestRejectedPushIsNotReportedAsClaimed(t *testing.T) {
+	a, _, bare := setup(t, "factory-1", "factory-2")
+	hook := filepath.Join(bare, "hooks", "pre-receive")
+	writeFile(t, hook, "#!/bin/sh\necho no write access >&2\nexit 1\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, code := a.run(t, "claim", "take", change, "--stage", "implement")
+	if code == 0 || strings.Contains(errOut, "is claimed") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+}

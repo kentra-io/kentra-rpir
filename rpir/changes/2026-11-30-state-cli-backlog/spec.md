@@ -1,7 +1,7 @@
 ---
 title: State CLI, stage flow and Backlog.md tracker
 type: feature            # feature | bug | chore | epic
-status: implementing          # draft | agreed | planned | implementing | in-review | done | cancelled
+status: in-review             # draft | agreed | planned | implementing | in-review | done | cancelled
 tier: standard           # small | standard — proposed by the planning session, confirmed by the user
 epic: ..#2026-11-28-factory-design   # the Factory v1 epic in kentra-factory
 issue: ..#task-1         # tracker link, when a tracker is configured

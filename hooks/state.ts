@@ -76,6 +76,20 @@ export function pickChange(states: readonly ChangeState[]): ChangeState | null {
   return newest(states.filter(s => s.status === 'implementing')) ?? newest(states)
 }
 
+/** Over the roots in candidate order: the newest implementing change in any
+ *  root, else the first root's pick. A parent repository's idle change must
+ *  not hide a child repository's running one. */
+export function pickAcross<T extends { state: ChangeState }>(perRoot: ReadonlyArray<readonly T[]>): T | null {
+  const all = perRoot.flat()
+  const running = pickChange(all.filter(f => f.state.status === 'implementing').map(f => f.state))
+  if (running !== null) return all.find(f => f.state === running)!
+  for (const found of perRoot) {
+    const state = pickChange(found.map(f => f.state))
+    if (state !== null) return found.find(f => f.state === state)!
+  }
+  return null
+}
+
 async function statesIn($: EngineInterface, root: string): Promise<Array<{ state: ChangeState; dir: string }>> {
   const out: Array<{ state: ChangeState; dir: string }> = []
   let names: string[]
@@ -116,22 +130,19 @@ export async function loadRun($: EngineInterface): Promise<{ state: ChangeState;
     }
     const candidates = candidateRoots(root, hints, children)
     if (projectRoot !== null) candidates.unshift(projectRoot)
-    for (const candidate of candidates) {
-      const found = await statesIn($, candidate)
-      const state = pickChange(found.map(f => f.state))
-      if (state === null) continue
-      projectRoot = candidate
-      const dir = found.find(f => f.state === state)!.dir
-      let activity: Activity = { agents: {} }
-      try {
-        activity = parseActivity(await $.fs.read(`${dir}/activity.json`))
-      } catch {
-        // no activity yet
-      }
-      return { state, activity }
+    const perRoot = await Promise.all(
+      candidates.map(async root => (await statesIn($, root)).map(f => ({ ...f, root }))),
+    )
+    const picked = pickAcross(perRoot)
+    projectRoot = picked?.root ?? null
+    if (picked === null) return null
+    let activity: Activity = { agents: {} }
+    try {
+      activity = parseActivity(await $.fs.read(`${picked.dir}/activity.json`))
+    } catch {
+      // no activity yet
     }
-    projectRoot = null
-    return null
+    return { state: picked.state, activity }
   } catch {
     return null
   }

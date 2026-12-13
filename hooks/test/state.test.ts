@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { Status } from '../../types'
 import { formatDuration as fd, STATUS_LABEL, STATUS_MARK } from '../layout'
-import { candidateRoots, parseActivity, parseState, pickChange, viewsOf } from '../state'
+import { candidateRoots, parseActivity, parseState, pickAcross, pickChange, viewsOf } from '../state'
 import { agent, milestone, MAIN_TURN, PANE_PROPS, RUN_GRAPH, setupKit, START, stateFiles, stateOf } from './fixtures'
 
 const PLUGIN = 'kentra-rpir'
@@ -95,6 +95,17 @@ test('pickChange prefers the implementing change, newest first', () => {
   const b = stateOf({ change: 'b', updatedAt: '2026-12-02T00:00:00Z' })
   expect(pickChange([old, a, b])?.change).toBe('b')
   expect(pickChange([old, stateOf({ change: 'c', status: 'planning', updatedAt: '2026-12-01T00:00:00Z' })])?.change).toBe('old')
+})
+
+test('pickAcross: an implementing change in a later root beats an earlier root without one', () => {
+  expect(pickAcross([])).toBeNull()
+  const epic = { state: stateOf({ change: 'epic', status: 'agreed', updatedAt: '2026-12-13T12:00:00Z' }) }
+  const child = { state: stateOf({ change: 'child', updatedAt: '2026-12-13T11:00:00Z' }) }
+  const later = { state: stateOf({ change: 'later', updatedAt: '2026-12-13T11:30:00Z' }) }
+  expect(pickAcross([[epic], [], [child]])?.state.change).toBe('child')
+  expect(pickAcross([[epic], [child], [later]])?.state.change).toBe('later')
+  const done = { state: stateOf({ change: 'done', status: 'done', updatedAt: '2026-12-14T00:00:00Z' }) }
+  expect(pickAcross([[epic], [done]])?.state.change).toBe('epic')
 })
 
 test('viewsOf: a running agent adds its open phase; a stopped one does not', () => {

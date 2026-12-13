@@ -50,7 +50,7 @@ no plan: the spec is the contract of one milestone.
 **Implementation** — the orchestrator builds milestones in their own
 worktrees, independent ones in parallel:
 - a `lead` (Opus) per milestone cuts it into pieces and briefs one fresh
-  `implementer` (Sonnet) per piece, one at a time. The brief is where the
+  `implementer` (Opus) per piece, one at a time. The brief is where the
   coarse milestone becomes concrete, so a wrong belief often starts there;
 - the lead may hand back `STATUS: WAITING` while its implementer still runs;
   the orchestrator resumes it with the implementer's report;

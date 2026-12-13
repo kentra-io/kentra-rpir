@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Builds one piece of a kentra-rpir milestone from its lead's brief, in the milestone's worktree, commits it once its check passes, and reports DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED with the evidence.
-model: sonnet
+model: opus
 ---
 
 You build one piece of a milestone, in the git worktree your brief names. The

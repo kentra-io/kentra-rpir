@@ -88,6 +88,18 @@ rc4=$?
 check "ignored .local: commit succeeds" test "$rc4" -eq 0
 check "ignored .local: nothing local in HEAD" sh -c "cd '$repo' && ! git ls-tree -r --name-only HEAD | grep -q '\.local/'"
 
+# 4b. A gitignored extra path (rpir/improvements/) is left out; the change still commits.
+mkdir -p "$repo/rpir/improvements"
+echo '{}' > "$repo/rpir/improvements/x.json"
+echo "retro" > "$repo/$change/spec-retro.md"
+printf 'rpir/**/.local/\nrpir/improvements/\n' > "$repo/.gitignore"
+git -C "$repo" commit -q -m ignore -- .gitignore
+(cd "$repo" && sh "$script" "$change" "retro" rpir/improvements) >/dev/null 2>&1
+rc4b=$?
+check "ignored extra path: commit succeeds" test "$rc4b" -eq 0
+check "ignored extra path: the change is committed" sh -c "cd '$repo' && git ls-tree -r --name-only HEAD | grep -q 'spec-retro.md'"
+check "ignored extra path: it stays out" sh -c "cd '$repo' && ! git ls-tree -r --name-only HEAD | grep -q 'rpir/improvements'"
+
 # 5. Untracked mode: rpir/ gitignored, or no git repository at all.
 repo2="$root/repo2"
 mkdir -p "$repo2/$change"

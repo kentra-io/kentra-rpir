@@ -1136,7 +1136,7 @@ no longer proposes actions, and nothing is lost when the user rejects an idea.
 | Registry | Holds | Lives in |
 |---|---|---|
 | Plugin | findings about kentra-rpir itself | `${XDG_DATA_HOME:-~/.local/share}/kentra-rpir/improvements/` |
-| Project | findings about how this project works with the process | `rpir/improvements/` (tracked unless `track: false`) |
+| Project | findings about how this project works with the process | `rpir/improvements/` (tracked unless `track: false` or gitignored) |
 
 Each holds one JSON file per **finding class**, plus a `state.json` with the times
 of the last `improve` run and the last nudge. A class is one problem and its

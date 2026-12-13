@@ -430,14 +430,6 @@ func TaskOf(root, change string) (boardRoot, file string, err error) {
 	return boardRoot, file, err
 }
 
-func gitIn(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
 // BoundaryFiles returns the board and the files a boundary commit carries: the change's task file, and its epic's spec and milestone files when the epic is on that board; only files git shows modified or untracked.
 func BoundaryFiles(root, change string) (board string, files []string, err error) {
 	board, file, err := TaskOf(root, change)
@@ -452,7 +444,7 @@ func BoundaryFiles(root, change string) (board string, files []string, err error
 		}
 	}
 	for _, f := range cands {
-		out, err := gitIn(board, "status", "--porcelain", "--", f)
+		out, err := project.Git(board, "status", "--porcelain", "--", f)
 		if err != nil {
 			return "", nil, err
 		}
@@ -478,10 +470,10 @@ func Commit(root, change, message string) error {
 	if err := claim.CheckHolder(root, change); err != nil {
 		return err
 	}
-	if _, err := gitIn(board, append([]string{"add", "--"}, files...)...); err != nil {
+	if _, err := project.Git(board, append([]string{"add", "--"}, files...)...); err != nil {
 		return err
 	}
-	if _, err := gitIn(board, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
+	if _, err := project.Git(board, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
 		return err
 	}
 	if !project.HasRemote(board) {
@@ -495,19 +487,19 @@ func Commit(root, change, message string) error {
 
 // Push pulls and pushes the repository current branch to origin, retrying once.
 func Push(board string) error {
-	branch, err := gitIn(board, "rev-parse", "--abbrev-ref", "HEAD")
+	branch, err := project.Git(board, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return err
 	}
-	if _, err := gitIn(board, "ls-remote", "--exit-code", "origin", "refs/heads/"+branch); err != nil {
-		_, err := gitIn(board, "push", "-u", "origin", "HEAD:"+branch)
+	if _, err := project.Git(board, "ls-remote", "--exit-code", "origin", "refs/heads/"+branch); err != nil {
+		_, err := project.Git(board, "push", "-u", "origin", "HEAD:"+branch)
 		return err
 	}
 	try := func() error {
-		if _, err := gitIn(board, "pull", "--rebase", "--autostash", "origin", branch); err != nil {
+		if _, err := project.Git(board, "pull", "--rebase", "--autostash", "origin", branch); err != nil {
 			return err
 		}
-		_, err := gitIn(board, "push", "origin", "HEAD:"+branch)
+		_, err := project.Git(board, "push", "origin", "HEAD:"+branch)
 		return err
 	}
 	if err := try(); err != nil {
@@ -522,9 +514,9 @@ func Restore(root, change string) error {
 	if err != nil || file == "" {
 		return err
 	}
-	if _, err := gitIn(board, "diff", "--quiet", "HEAD", "--", file); err == nil {
+	if _, err := project.Git(board, "diff", "--quiet", "HEAD", "--", file); err == nil {
 		return nil
 	}
-	_, err = gitIn(board, "checkout", "--", file)
+	_, err = project.Git(board, "checkout", "--", file)
 	return err
 }

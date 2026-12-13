@@ -3,6 +3,7 @@ package project
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
@@ -82,5 +83,14 @@ func TestSlug(t *testing.T) {
 		if got := Slug(in); got != want {
 			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestGitErrorCarriesStderr(t *testing.T) {
+	testtool.Require(t, "git")
+	testtool.GitEnv(t)
+	_, err := Git(t.TempDir(), "rev-parse", "--verify", "no-such-ref")
+	if err == nil || !strings.Contains(err.Error(), "git rev-parse --verify no-such-ref") || !strings.Contains(err.Error(), "fatal") {
+		t.Fatalf("err = %v", err)
 	}
 }

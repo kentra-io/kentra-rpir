@@ -106,7 +106,7 @@ func (c *ctx) importChange(rel string) ([]events.Event, error) {
 	if slug := project.Slug(rel); project.HasRemote(c.root) {
 		c.fetch()
 		ref := "origin/rpir/" + slug
-		if out, err := c.git(c.root, "show", ref+":"+rel+"/spec.md"); err == nil {
+		if out, err := project.Git(c.root, "show", ref+":"+rel+"/spec.md"); err == nil {
 			tmp := filepath.Join(c.localDir(rel), "imported-spec.tmp")
 			if err := os.MkdirAll(filepath.Dir(tmp), 0o755); err != nil {
 				return nil, err

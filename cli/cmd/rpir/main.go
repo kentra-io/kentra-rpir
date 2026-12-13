@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -150,23 +149,12 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 	return pos, nil
 }
 
-func (c *ctx) git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
 func (c *ctx) fetch() {
 	if c.fetched {
 		return
 	}
 	c.fetched = true
-	if _, err := c.git(c.root, "fetch", "origin"); err != nil {
+	if _, err := project.Git(c.root, "fetch", "origin"); err != nil {
 		fmt.Fprintf(os.Stderr, "rpir: warning: %v\n", err)
 	}
 }

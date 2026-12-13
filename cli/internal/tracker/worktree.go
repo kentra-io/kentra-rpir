@@ -8,7 +8,7 @@ import (
 
 // IntegrationWorktree returns the path of the worktree checked out on rpir/<slug of change>, wherever it is; "" when there is none.
 func IntegrationWorktree(root, change string) (string, error) {
-	list, err := gitIn(root, "worktree", "list", "--porcelain")
+	list, err := project.Git(root, "worktree", "list", "--porcelain")
 	if err != nil {
 		return "", err
 	}
@@ -32,7 +32,7 @@ func IntegrationWorktree(root, change string) (string, error) {
 func hasBranch(root, change string) bool {
 	branch := "rpir/" + project.Slug(change)
 	for _, ref := range []string{"refs/heads/", "refs/remotes/origin/"} {
-		if _, err := gitIn(root, "show-ref", "--verify", "--quiet", ref+branch); err == nil {
+		if _, err := project.Git(root, "show-ref", "--verify", "--quiet", ref+branch); err == nil {
 			return true
 		}
 	}

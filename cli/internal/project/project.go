@@ -13,13 +13,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func git(root string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
-	return strings.TrimSpace(string(out)), err
+// Git runs git in dir and returns trimmed stdout; a failure carries stderr.
+func Git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func isWorkTree(dir string) bool {
-	_, err := git(dir, "rev-parse", "--is-inside-work-tree")
+	_, err := Git(dir, "rev-parse", "--is-inside-work-tree")
 	return err == nil
 }
 
@@ -30,7 +37,7 @@ func Root(cwd string) (string, error) {
 	}
 	root := ""
 	if isWorkTree(cwd) {
-		out, err := git(cwd, "worktree", "list", "--porcelain")
+		out, err := Git(cwd, "worktree", "list", "--porcelain")
 		if err != nil {
 			return "", err
 		}
@@ -97,7 +104,7 @@ func LoadConfig(root string) (Config, error) {
 }
 
 func HasRemote(root string) bool {
-	_, err := git(root, "remote", "get-url", "origin")
+	_, err := Git(root, "remote", "get-url", "origin")
 	return err == nil
 }
 
@@ -112,7 +119,7 @@ func CheckFactory(root string, c Config) error {
 	if !c.Track {
 		missing = append(missing, "track: true")
 	}
-	if _, err := git(root, "remote", "get-url", "--push", "origin"); err != nil {
+	if _, err := Git(root, "remote", "get-url", "--push", "origin"); err != nil {
 		missing = append(missing, "a remote origin with a push URL")
 	}
 	if len(missing) == 0 {
@@ -125,7 +132,7 @@ func Untracked(root string) bool {
 	if !isWorkTree(root) {
 		return true
 	}
-	if _, err := git(root, "check-ignore", "-q", "--no-index", "rpir/.kentra-rpir-probe"); err == nil {
+	if _, err := Git(root, "check-ignore", "-q", "--no-index", "rpir/.kentra-rpir-probe"); err == nil {
 		return true
 	}
 	c, err := LoadConfig(root)

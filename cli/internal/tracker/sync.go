@@ -20,10 +20,10 @@ func behind(repo string) bool {
 	if !project.HasRemote(repo) {
 		return false
 	}
-	if _, err := gitIn(repo, "fetch"); err != nil {
+	if _, err := project.Git(repo, "fetch"); err != nil {
 		return false
 	}
-	n, err := gitIn(repo, "rev-list", "--count", "HEAD..@{upstream}")
+	n, err := project.Git(repo, "rev-list", "--count", "HEAD..@{upstream}")
 	return err == nil && n != "0"
 }
 
@@ -103,7 +103,7 @@ func SyncAll(root string) error {
 		claims[c.Change] = c
 	}
 	if claimsErr != nil {
-		remote, err := gitIn(root, "remote", "get-url", "origin")
+		remote, err := project.Git(root, "remote", "get-url", "origin")
 		if err != nil {
 			remote = "origin"
 		}
@@ -189,14 +189,14 @@ func writeIssue(root, rel, sp, ref string) error {
 		return fmt.Errorf("no worktree on rpir/%s: %v", project.Slug(rel), err)
 	}
 	specRel := rel + "/spec.md"
-	if _, err := gitIn(wt, "add", "--", specRel); err != nil {
+	if _, err := project.Git(wt, "add", "--", specRel); err != nil {
 		return err
 	}
-	if _, err := gitIn(wt, "commit", "-m", "tracker sync: "+field(sp, "title"), "--", specRel); err != nil {
+	if _, err := project.Git(wt, "commit", "-m", "tracker sync: "+field(sp, "title"), "--", specRel); err != nil {
 		return err
 	}
 	if project.HasRemote(root) {
-		if _, err := gitIn(wt, "push", "origin", "rpir/"+project.Slug(rel)); err != nil {
+		if _, err := project.Git(wt, "push", "origin", "rpir/"+project.Slug(rel)); err != nil {
 			Warn(notice(fmt.Sprintf("committed the issue on rpir/%s but the push failed; it stays local: %v", project.Slug(rel), err)))
 		}
 	}
@@ -208,10 +208,10 @@ func commitCreated(repo string, files []string) error {
 	if project.Untracked(repo) {
 		return nil
 	}
-	if _, err := gitIn(repo, append([]string{"add", "--"}, files...)...); err != nil {
+	if _, err := project.Git(repo, append([]string{"add", "--"}, files...)...); err != nil {
 		return err
 	}
-	if _, err := gitIn(repo, append([]string{"commit", "-m", "tracker sync: create Backlog.md tasks", "--"}, files...)...); err != nil {
+	if _, err := project.Git(repo, append([]string{"commit", "-m", "tracker sync: create Backlog.md tasks", "--"}, files...)...); err != nil {
 		return err
 	}
 	if project.HasRemote(repo) {

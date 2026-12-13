@@ -4,7 +4,6 @@ package claim
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -28,17 +27,6 @@ type Claim struct {
 const refPrefix = "refs/rpir/claims/"
 
 func ref(change string) string { return refPrefix + filepath.Base(change) }
-
-func git(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(string(out)), nil
-}
 
 func configPath() string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
@@ -78,7 +66,7 @@ func record(root, change, name string, fields map[string]any) error {
 }
 
 func remoteSHA(root, change string) (string, error) {
-	out, err := git(root, "ls-remote", "origin", ref(change))
+	out, err := project.Git(root, "ls-remote", "origin", ref(change))
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +79,7 @@ func remoteSHA(root, change string) (string, error) {
 
 // holder reads the claim commit at the ref; <label> <time> <stage> is its message.
 func holder(root, name, sha string) (Claim, error) {
-	subject, err := git(root, "log", "-1", "--format=%s", sha)
+	subject, err := project.Git(root, "log", "-1", "--format=%s", sha)
 	if err != nil {
 		return Claim{}, err
 	}
@@ -108,10 +96,10 @@ func holder(root, name, sha string) (Claim, error) {
 
 func fetchHolder(root, change string) (Claim, error) {
 	r := ref(change)
-	if _, err := git(root, "fetch", "origin", "+"+r+":"+r); err != nil {
+	if _, err := project.Git(root, "fetch", "origin", "+"+r+":"+r); err != nil {
 		return Claim{}, err
 	}
-	sha, err := git(root, "rev-parse", r)
+	sha, err := project.Git(root, "rev-parse", r)
 	if err != nil {
 		return Claim{}, err
 	}
@@ -174,17 +162,17 @@ func Take(root, change, stage string) (Claim, error) {
 	if held {
 		lease = mine
 	}
-	tree, err := git(root, "hash-object", "-t", "tree", "/dev/null")
+	tree, err := project.Git(root, "hash-object", "-t", "tree", "/dev/null")
 	if err != nil {
 		return Claim{}, err
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	sha, err := git(root, "commit-tree", tree, "-m", fmt.Sprintf("%s %s %s", label, now.Format(time.RFC3339), stage))
+	sha, err := project.Git(root, "commit-tree", tree, "-m", fmt.Sprintf("%s %s %s", label, now.Format(time.RFC3339), stage))
 	if err != nil {
 		return Claim{}, err
 	}
 	r := ref(change)
-	if _, err := git(root, "push", "--force-with-lease="+r+":"+lease, "origin", sha+":"+r); err != nil {
+	if _, err := project.Git(root, "push", "--force-with-lease="+r+":"+lease, "origin", sha+":"+r); err != nil {
 		return Claim{}, pushFailed(root, change, err)
 	}
 	if err := record(root, change, "claim-taken", map[string]any{"stage": stage, "sha": sha, "label": label}); err != nil {
@@ -219,7 +207,7 @@ func Release(root, change string, force bool) error {
 		lease = remote
 	}
 	r := ref(change)
-	if _, err := git(root, "push", "--force-with-lease="+r+":"+lease, "origin", ":"+r); err != nil {
+	if _, err := project.Git(root, "push", "--force-with-lease="+r+":"+lease, "origin", ":"+r); err != nil {
 		return pushFailed(root, change, err)
 	}
 	return record(root, change, "claim-released", map[string]any{})
@@ -229,7 +217,7 @@ func List(root string) ([]Claim, error) {
 	if !project.HasRemote(root) {
 		return nil, nil
 	}
-	out, err := git(root, "ls-remote", "origin", refPrefix+"*")
+	out, err := project.Git(root, "ls-remote", "origin", refPrefix+"*")
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +226,7 @@ func List(root string) ([]Claim, error) {
 		return claims, nil
 	}
 	spec := "+" + refPrefix + "*:" + refPrefix + "*"
-	if _, err := git(root, "fetch", "origin", spec); err != nil {
+	if _, err := project.Git(root, "fetch", "origin", spec); err != nil {
 		return nil, err
 	}
 	for _, line := range strings.Split(out, "\n") {

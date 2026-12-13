@@ -158,11 +158,11 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
 	if err := spec.SetStatus(filepath.Join(wt, rel, "spec.md"), to); err != nil {
 		return fail("%v", err)
 	}
-	if _, err := c.git(wt, "add", "--", rel); err != nil {
+	if _, err := project.Git(wt, "add", "--", rel); err != nil {
 		return err
 	}
-	if _, err := c.git(wt, "diff", "--cached", "--quiet", "--", rel); err != nil {
-		if _, err := c.git(wt, "commit", "-m", message, "--", rel); err != nil {
+	if _, err := project.Git(wt, "diff", "--cached", "--quiet", "--", rel); err != nil {
+		if _, err := project.Git(wt, "commit", "-m", message, "--", rel); err != nil {
 			return err
 		}
 	}
@@ -170,7 +170,7 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
 		return err
 	}
 	if project.HasRemote(c.root) {
-		if _, err := c.git(wt, "push", "origin", "rpir/"+slug); err != nil {
+		if _, err := project.Git(wt, "push", "origin", "rpir/"+slug); err != nil {
 			return fail("committed %s on rpir/%s but the push failed; retry git push origin rpir/%s", to, slug, slug)
 		}
 	}
@@ -185,30 +185,30 @@ func (c *ctx) integrationWorktree(rel, slug string) (string, error) {
 	}
 	wt := filepath.Join(c.root, ".worktrees", slug)
 	var add []string
-	if _, err := c.git(c.root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+	if _, err := project.Git(c.root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		add = []string{"worktree", "add", wt, branch}
 	} else if project.HasRemote(c.root) {
 		c.fetch()
-		if _, err := c.git(c.root, "cat-file", "-e", "origin/"+branch+":"+rel); err != nil {
+		if _, err := project.Git(c.root, "cat-file", "-e", "origin/"+branch+":"+rel); err != nil {
 			return "", nil
 		}
 		add = []string{"worktree", "add", "-b", branch, wt, "origin/" + branch}
 	} else {
 		return "", nil
 	}
-	if _, err := c.git(c.root, "check-ignore", "-q", ".worktrees/x"); err != nil {
+	if _, err := project.Git(c.root, "check-ignore", "-q", ".worktrees/x"); err != nil {
 		if err := c.excludeWorktrees(); err != nil {
 			return "", err
 		}
 	}
-	if _, err := c.git(c.root, add...); err != nil {
+	if _, err := project.Git(c.root, add...); err != nil {
 		return "", err
 	}
 	return wt, nil
 }
 
 func (c *ctx) excludeWorktrees() error {
-	dir, err := c.git(c.root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	dir, err := project.Git(c.root, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return err
 	}
@@ -282,10 +282,10 @@ func (c *ctx) cancel(rel, message string) error {
 				return err
 			}
 		}
-		if _, err := c.git(c.root, append([]string{"add", "--"}, files...)...); err != nil {
+		if _, err := project.Git(c.root, append([]string{"add", "--"}, files...)...); err != nil {
 			return err
 		}
-		if _, err := c.git(c.root, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
+		if _, err := project.Git(c.root, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
 			if joint {
 				return fail("%s is cancelled in its log, but the commit failed: %v; fix the cause, then run git commit -m '%s' -- %s and push", rel, err, message, strings.Join(files, " "))
 			}

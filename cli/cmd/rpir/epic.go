@@ -65,10 +65,10 @@ func (c *ctx) linkEpic(rel, ref string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := c.git(epicRoot, "add", "--", epicRel); err != nil {
+	if _, err := project.Git(epicRoot, "add", "--", epicRel); err != nil {
 		return err
 	}
-	_, err = c.git(epicRoot, "commit", "-m", "epic: "+str(efm, "title")+": add "+changeRef, "--", epicRel)
+	_, err = project.Git(epicRoot, "commit", "-m", "epic: "+str(efm, "title")+": add "+changeRef, "--", epicRel)
 	return err
 }
 

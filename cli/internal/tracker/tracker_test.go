@@ -1027,3 +1027,24 @@ func TestTrackerCommitCarriesNewEpicMilestone(t *testing.T) {
 
 	wantEpicCommit(t, first, before)
 }
+
+func TestEpicFolderOutsideChangesIsRejected(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.GitEnv(t)
+	for _, folder := range []string{"../../x", "/"} {
+		base := t.TempDir()
+		first, second := boardRepo(t, filepath.Join(base, "first")), boardRepo(t, filepath.Join(base, "second"))
+		write(t, filepath.Join(first, "x/spec.md"), "---\ntitle: Not an epic folder\ntype: epic\nstatus: draft\ntier: standard\nissue:\n---\n")
+		commitAll(t, first, "stray spec")
+		write(t, filepath.Join(second, alphaSpec), specText("alpha", "draft", "epic: ../first#"+folder+"\nissue:\n"))
+		commitAll(t, second, "change")
+
+		rpir(t, second, "change", "create", alpha)
+		if n := len(tasks(t, first)); n != 0 {
+			t.Fatalf("folder %q: the other repository's board got %d tasks", folder, n)
+		}
+		if got := only(t, second); got.Milestone != "" {
+			t.Fatalf("folder %q: task %+v", folder, got)
+		}
+	}
+}

@@ -148,19 +148,11 @@ func field(path, key string) string {
 
 // epicOf returns the root and spec of the epic the change names, when that epic's folder exists.
 func epicOf(root, change string) (epicRoot, epicSpec string, ok bool) {
-	repo, folder, found := strings.Cut(field(filepath.Join(root, change, "spec.md"), "epic"), "#")
-	if !found || repo == "" || folder == "" {
-		return "", "", false
-	}
-	dir := filepath.Join(root, repo)
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return "", "", false
-	}
-	epicRoot, err := project.Root(dir)
+	epicSpec, err := project.SpecOf(root, field(filepath.Join(root, change, "spec.md"), "epic"))
 	if err != nil {
 		return "", "", false
 	}
-	epicSpec = filepath.Join(epicRoot, "rpir", "changes", folder, "spec.md")
+	epicRoot = filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(epicSpec)))) // <root>/rpir/changes/<folder>/spec.md
 	_, err = os.Stat(epicSpec)
 	return epicRoot, epicSpec, err == nil
 }

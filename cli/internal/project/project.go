@@ -131,3 +131,27 @@ func Untracked(root string) bool {
 	c, err := LoadConfig(root)
 	return err == nil && !c.Track
 }
+
+// SplitRef splits "<repo>#<change folder>"; ok is false unless the folder is a single path element.
+func SplitRef(ref string) (repo, folder string, ok bool) {
+	repo, folder, ok = strings.Cut(ref, "#")
+	ok = ok && repo != "" && folder != "" && !strings.Contains(folder, "/") && folder != ".." && folder != "."
+	return
+}
+
+// SpecOf returns the spec path of "<repo>#<folder>", repo taken relative to base.
+func SpecOf(base, ref string) (string, error) {
+	repo, folder, ok := SplitRef(ref)
+	if !ok {
+		return "", fmt.Errorf("%q is not <repo>#<change folder>", ref)
+	}
+	dir := filepath.Join(base, repo)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", os.ErrNotExist
+	}
+	root, err := Root(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "rpir", "changes", folder, "spec.md"), nil
+}

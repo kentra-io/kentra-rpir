@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/events"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
@@ -15,35 +14,12 @@ import (
 
 const missing = "(missing)"
 
-func splitRef(ref string) (repo, folder string, ok bool) {
-	repo, folder, ok = strings.Cut(ref, "#")
-	ok = ok && repo != "" && folder != "" && !strings.Contains(folder, "/") && folder != ".." && folder != "."
-	return
-}
-
-// specOf returns the spec path of "<repo>#<folder>", repo taken relative to base.
-func specOf(base, ref string) (string, error) {
-	repo, folder, ok := splitRef(ref)
-	if !ok {
-		return "", fmt.Errorf("%q is not <repo>#<change folder>", ref)
-	}
-	dir := filepath.Join(base, repo)
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return "", os.ErrNotExist
-	}
-	root, err := project.Root(dir)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "rpir", "changes", folder, "spec.md"), nil
-}
-
 func (c *ctx) linkEpic(rel, ref string) error {
-	repo, folder, ok := splitRef(ref)
+	repo, folder, ok := project.SplitRef(ref)
 	if !ok {
 		return usage("%q is not <repo>#<epic folder>", ref)
 	}
-	epicSpec, err := specOf(c.root, ref)
+	epicSpec, err := project.SpecOf(c.root, ref)
 	var efm map[string]any
 	if err == nil {
 		efm, err = spec.ReadFrontMatter(epicSpec)
@@ -98,7 +74,7 @@ func (c *ctx) linkEpic(rel, ref string) error {
 
 // epicOf describes the epic a spec names: its title and status in parentheses, or (missing).
 func epicOf(base, ref string) string {
-	if p, err := specOf(base, ref); err == nil {
+	if p, err := project.SpecOf(base, ref); err == nil {
 		if fm, err := spec.ReadFrontMatter(p); err == nil {
 			return fmt.Sprintf("(%s, %s)", str(fm, "title"), str(fm, "status"))
 		}
@@ -118,7 +94,7 @@ func epicChanges(base string, fm map[string]any) []epicChange {
 	out := []epicChange{}
 	list, _ := fm["changes"].([]string)
 	for _, ref := range list {
-		p, err := specOf(base, ref)
+		p, err := project.SpecOf(base, ref)
 		var cfm map[string]any
 		if err == nil {
 			cfm, err = spec.ReadFrontMatter(p)

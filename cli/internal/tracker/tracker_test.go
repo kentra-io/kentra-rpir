@@ -683,6 +683,21 @@ func taskPaths(t *testing.T, board string, ids ...string) []string {
 	return out
 }
 
+func TestSyncProjectsInReviewChange(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.Require(t, "milestoned-plan-dag")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	reviewed(t, work, 2)
+	rpir(t, work, "change", "status", alpha, "in-review")
+	testtool.Git(t, work, "rm", "-q", strings.TrimSpace(taskPaths(t, work, strings.TrimPrefix(issueLine(t, filepath.Join(work, alphaSpec)), ".#"))[0]))
+	testtool.Git(t, work, "commit", "-q", "-m", "drop task")
+
+	rpir(t, work, "tracker", "sync")
+
+	expect(t, "sync", only(t, work), "In review", 2, 3, "tier:standard", "waiting:owner")
+}
+
 func TestSyncRecreatesOnBranch(t *testing.T) {
 	testtool.Require(t, "backlog")
 	testtool.GitEnv(t)

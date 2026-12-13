@@ -40,12 +40,22 @@ var (
 	warned = map[string]bool{}
 )
 
+type retryable struct{ error }
+
+func (r retryable) Unwrap() error { return r.error }
+
+// Retryable marks a projection failure that rpir state rebuild retries; Warn adds that hint.
+func Retryable(err error) error { return retryable{err} }
+
 // Warn prints err as a warning on stderr, each distinct message once per process.
 func Warn(err error) {
-	msg := "Backlog.md task not updated: " + err.Error() + "; rpir state rebuild <change> retries"
+	msg := "Backlog.md task not updated: " + err.Error()
 	var n notice
+	var r retryable
 	if errors.As(err, &n) {
 		msg = string(n)
+	} else if errors.As(err, &r) {
+		msg += "; rpir state rebuild <change> retries"
 	}
 	warnMu.Lock()
 	defer warnMu.Unlock()

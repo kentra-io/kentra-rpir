@@ -82,8 +82,8 @@ warns and the commit stays local. Only the claim's holder commits.
 A tracker failure never stops `rpir`; it prints `rpir: warning: ...` once per
 message and the change goes on.
 
-- `Backlog.md task not updated: ...`: a `backlog` command failed. The next
-  state write projects the state again.
+- `Backlog.md task not updated: ...`: a `backlog` command failed. `rpir state rebuild
+  <change>` projects the state again.
 - `backlog <version> is older than 1.57.4`: upgrade; no task is touched.
 - `<repo> has no Backlog.md board (run rpir tracker init there)`: nothing is
   written to that repository.

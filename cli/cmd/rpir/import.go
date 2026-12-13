@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -140,6 +141,7 @@ func cmdState(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
+	old, _ := os.ReadFile(state.Path(c.localDir(rel)))
 	s, err := rebuild(c.localDir(rel))
 	if err != nil {
 		var ve *events.VersionError
@@ -148,8 +150,10 @@ func cmdState(c *ctx, args []string) error {
 		}
 		return fail("%s: %v", rel, err)
 	}
-	if err := tracker.Project(c.root, s); err != nil {
-		tracker.Warn(err)
+	if cur, _ := os.ReadFile(state.Path(c.localDir(rel))); bytes.Equal(old, cur) {
+		if err := tracker.Project(c.root, s); err != nil {
+			tracker.Warn(tracker.Retryable(err))
+		}
 	}
 	fmt.Printf("rebuilt %s\n", filepath.Join(rel, ".local", "state.json"))
 	return nil

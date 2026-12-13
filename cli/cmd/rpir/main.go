@@ -43,7 +43,7 @@ func main() {
 			return
 		}
 		if err := tracker.Project(root, s); err != nil {
-			tracker.Warn(err)
+			tracker.Warn(tracker.Retryable(err))
 		}
 	}
 	err := run(os.Args[1:])

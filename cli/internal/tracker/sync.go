@@ -11,6 +11,7 @@ import (
 	"github.com/kentra-io/kentra-rpir/cli/internal/claim"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
+	"github.com/kentra-io/kentra-rpir/cli/internal/state"
 )
 
 var milestoneIDRe = regexp.MustCompile(`^m-\d+$`)
@@ -162,6 +163,11 @@ func SyncAll(root string) error {
 		}
 		if sp == filepath.Join(root, it.rel, "spec.md") {
 			add(root, sp)
+		}
+		if s, ok, err := state.Read(filepath.Join(root, it.rel, ".local")); err == nil && ok {
+			if err := Project(root, s); err != nil {
+				Warn(Retryable(err))
+			}
 		}
 	}
 

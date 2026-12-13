@@ -125,15 +125,16 @@ func TestRecordWaitsOnStateLock(t *testing.T) {
 	const name = "2026-12-01-locked"
 	write(t, filepath.Join(dir, "rpir/changes/.keep"), "")
 	mustRun(t, dir, "change", "create", name)
-	done := make(chan struct{})
+	done := make(chan int, 1)
 	err := state.Lock(filepath.Join(dir, "rpir/changes", name, ".local"), func() error {
 		go func() {
-			mustRun(t, dir, "change", "step", name, "report")
-			close(done)
+			_, _, code := testtool.Run(t, dir, "change", "step", name, "report")
+			done <- code
 		}()
 		select {
-		case <-done:
-			t.Error("record ran while state.Lock was held")
+		case code := <-done:
+			t.Errorf("record ran while state.Lock was held (exit %d)", code)
+			done <- code
 		case <-time.After(300 * time.Millisecond):
 		}
 		return nil
@@ -141,5 +142,7 @@ func TestRecordWaitsOnStateLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-done
+	if code := <-done; code != 0 {
+		t.Fatalf("change step: exit %d", code)
+	}
 }

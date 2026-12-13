@@ -19,7 +19,7 @@
 #    <m-N> - *.md (from the epic's `issue: .#<m-N>`) join too when git shows
 #    them modified or untracked. For another repository step 5 commits the
 #    task file, and its epic's spec and milestone, there.
-# 4. Runs `git add -- <change folder> <extra paths>`, capturing stderr. If
+# 4. Drops gitignored extra paths, then runs `git add -- <change folder> <extra paths>`, capturing stderr. If
 #    stderr contains "embedded git repository", resets the same paths, warns
 #    and exits 1. Then runs `git commit -m <message> -- <change folder>
 #    <extra paths>`.
@@ -46,6 +46,12 @@ if [ -n "$reason" ]; then
   echo "kentra-rpir: untracked mode ($reason); nothing committed"
   exit 0
 fi
+
+# git add and git commit fail on a gitignored path, so ignored extra paths are left out.
+for p do
+  shift
+  git check-ignore -q --no-index "$p" || set -- "$@" "$p"
+done
 
 # Spikes under .local/ may be repositories of their own; they are gitignored.
 found=$(find "$change" -mindepth 1 -path "$change/.local" -prune -o -name .git -print 2>/dev/null | head -n 1)

@@ -12,7 +12,9 @@ closes it.
 **Where things are:**
 - the config is `rpir/config.yaml` (defaults:
   `${CLAUDE_PLUGIN_ROOT}/templates/config.yaml`);
-- change folders are `rpir/changes/<YYYY-MM-DD-slug>/`;
+- change folders are `rpir/changes/<YYYY-MM-DD-slug>/`; `<slug>` is the
+  folder name without its date, as `rpir` derives it for branch and worktree
+  names (`2026-01-05-add-login` → `rpir/add-login`, `.worktrees/add-login`);
 - `impl-report.md` is in the change folder in the integration worktree; its
   `## Self-review` and `## Review` tables are
   `| id | source | severity | location | text | resolution |`.

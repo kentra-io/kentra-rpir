@@ -12,3 +12,4 @@
 # rpir's machine-local state: spikes, sessions, reviewed copies, implement state
 rpir/**/.local/
 cli/dist/
+rpir/improvements/

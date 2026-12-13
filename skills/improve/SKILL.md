@@ -53,7 +53,8 @@ check (from AGENTS.md, CLAUDE.md, the README or CI), then commit the edits
 together with `rpir/improvements/`. When `git -C <project root> check-ignore -q --no-index rpir/.kentra-rpir-probe`
 succeeds (untracked mode), or the project root is not a git work tree
 (`git -C <project root> rev-parse --is-inside-work-tree` fails), commit only the
-edited project files and leave out `rpir/improvements/`. Accepted project classes stay `accepted`:
+edited project files and leave out `rpir/improvements/`. Leave it out too when
+`git -C <project root> check-ignore -q rpir/improvements` succeeds. Accepted project classes stay `accepted`:
 the project scope has no version, so it has no `ship`.
 
 ## 5. Finish

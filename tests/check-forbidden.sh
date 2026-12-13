@@ -62,7 +62,7 @@ check_scoped() {
   done
   [ -n "$paths" ] || return 0
   # shellcheck disable=SC2086 # $paths is deliberately unquoted: it holds several paths
-  hits=$(grep -rniE -e "$pattern" $paths 2>/dev/null | grep -vE -e "${skip:-^\$}")
+  hits=$(grep -rHniE -e "$pattern" $paths 2>/dev/null | grep -vE -e "${skip:-^\$}")
   if [ -n "$hits" ]; then
     printf '%s\n' "$hits" | while IFS= read -r hit; do
       echo "FAIL - forbidden pattern '$pattern': $hit"

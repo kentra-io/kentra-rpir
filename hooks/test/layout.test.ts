@@ -23,7 +23,8 @@ const view = (over: Partial<MilestoneView>): MilestoneView => ({
   status: 'waiting',
   implMs: 0,
   verifyMs: 0,
-  attempts: 0,
+  fixMs: 0,
+  leadRounds: 0,
   verifyRounds: 0,
   wallMs: null,
   currentTool: null,
@@ -117,11 +118,11 @@ test('box rows follow the view', () => {
   const ms = [m(1, 'f'), m(2, 'g', ['f'])]
   const views = {
     f: view({
-      status: 'fixing', attempts: 2, verifyRounds: 1, implMs: 372_000, verifyMs: 42_000,
+      status: 'fixing', leadRounds: 2, verifyRounds: 1, implMs: 372_000, verifyMs: 42_000, fixMs: 5_000,
       currentTool: 'Bash: npm test', runningAgentId: 'a3', lastAgentId: 'a3',
     }),
     g: view({
-      status: 'merged', attempts: 1, verifyRounds: 1, implMs: 60_000, verifyMs: 30_000,
+      status: 'done', leadRounds: 1, verifyRounds: 1, implMs: 60_000, verifyMs: 30_000,
       wallMs: 3_780_000, lastAgentId: 'a5',
     }),
   }
@@ -132,17 +133,17 @@ test('box rows follow the view', () => {
   expect(box('f')[0].isHeader).toBe(true)
   expect(box('f')[box('f').length - 1].key).toBe('f:bottom')
   expect(text('f')).toContain(`${STATUS_MARK.fixing} fixing (attempt 2)`)
-  expect(text('f')).toContain('impl 6m12s · verify 42s')
-  expect(text('f')).not.toContain('rounds')
+  expect(text('f')).toContain('impl 6m12s · verify 42s · fix 5s · rounds 2/1')
   expect(text('f')).not.toContain('wall')
   expect(text('f')).toContain('▸ Bash: npm test')
   expect(box('f').some((r) => r.key === 'f:needs')).toBe(false)
 
-  expect(text('g')).toContain('wall 1h03m')
+  expect(text('g')).toContain('impl 1m00s · verify 30s · rounds 1/1 · wall 1h03m')
+  expect(text('g')).not.toContain(' · fix ')
   expect(text('g')).not.toContain('(attempt')
   expect(text('g')).toContain('needs M1')
   expect(box('g').some((r) => r.key === 'g:tool')).toBe(false)
-  expect(box('g').every((r) => r.status === 'merged')).toBe(true)
+  expect(box('g').every((r) => r.status === 'done')).toBe(true)
 
   expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length)
   for (const row of rows) expect(len(row.gutter + row.body)).toBe(60)
@@ -165,28 +166,28 @@ test('formatDuration cut headerLine bandLine', () => {
   expect(cut('two\nlines', 20)).toBe('two lines')
 
   const counts: Record<Status, number> = {
-    waiting: 3, ready: 0, implementing: 1, implemented: 0, verifying: 1, verified: 0,
-    failed: 0, fixing: 0, passed: 0, merged: 2, stuck: 0,
+    waiting: 3, ready: 0, implementing: 1, implemented: 0, verifying: 1, failed: 0,
+    fixing: 0, passed: 0, done: 2, blocked: 0, 'waiting-on-user': 0,
   }
   const title = 'A very long change title that would never fit beside the counts in a narrow pane'
   const header = headerLine(title, counts, { phase: 'running', elapsedMs: 125_000 }, 80)
   expect(header).not.toContain('\n')
   expect(len(header)).toBeLessThanOrEqual(80)
   expect(header).toContain('…')
-  expect(header).toContain('2 merged · 1 verifying · 1 implementing · 3 waiting')
-  expect(header).toBe('A very long chang… — 2 merged · 1 verifying · 1 implementing · 3 waiting — 2m05s')
+  expect(header).toContain('2 done · 1 verifying · 1 implementing · 3 waiting')
+  expect(header).toBe('A very long change … — 2 done · 1 verifying · 1 implementing · 3 waiting — 2m05s')
   expect(header.endsWith('2m05s')).toBe(true)
   expect(len(headerLine(title, counts, { phase: 'running', elapsedMs: 125_000 }, 40))).toBeLessThanOrEqual(40)
 
   const ms = [m(1, 'a'), m(2, 'b'), m(3, 'c', ['a']), m(4, 'd', ['b']), m(5, 'e', ['c', 'd'])]
   const views = {
-    a: view({ status: 'merged' }),
-    b: view({ status: 'merged' }),
+    a: view({ status: 'done' }),
+    b: view({ status: 'done' }),
     c: view({ status: 'verifying' }),
     d: view({ status: 'implementing' }),
     e: view({ status: 'waiting' }),
   }
-  expect(bandLine(ms, views, 100)).toBe('rpir: 2 merged · M3 verifying · M4 implementing')
+  expect(bandLine(ms, views, 100)).toBe('rpir: 2 done · M3 verifying · M4 implementing')
   const narrow = bandLine(ms, views, 20)
   expect(len(narrow)).toBeLessThanOrEqual(20)
   expect(narrow).not.toContain('\n')
@@ -196,19 +197,19 @@ test('formatDuration cut headerLine bandLine', () => {
 test('hand-off status lines', () => {
   const ms = [m(1, 'p'), m(2, 'q'), m(3, 'r'), m(4, 's')]
   const views = {
-    p: view({ status: 'implemented', attempts: 1 }),
-    q: view({ status: 'verified', attempts: 1, verifyRounds: 1 }),
-    r: view({ status: 'passed', attempts: 1, verifyRounds: 1 }),
-    s: view({ status: 'failed', attempts: 1, verifyRounds: 1 }),
+    p: view({ status: 'implemented', leadRounds: 1 }),
+    q: view({ status: 'waiting-on-user', leadRounds: 1, verifyRounds: 1 }),
+    r: view({ status: 'passed', leadRounds: 1, verifyRounds: 1 }),
+    s: view({ status: 'failed', leadRounds: 1, verifyRounds: 1 }),
   }
   const expected: Record<string, string> = {
     p: '◌ implemented · awaiting verify',
-    q: '◌ verified · awaiting verdict',
+    q: '? waiting on user',
     r: '◑ passed · awaiting merge',
     s: '✗ failed · awaiting fix',
   }
   expect(STATUS_LABEL.implemented).toBe('implemented · awaiting verify')
-  expect(STATUS_LABEL.verified).toBe('verified · awaiting verdict')
+  expect(STATUS_LABEL['waiting-on-user']).toBe('waiting on user')
   expect(STATUS_LABEL.passed).toBe('passed · awaiting merge')
   expect(STATUS_LABEL.failed).toBe('failed · awaiting fix')
   expect(STATUS_LABEL.implementing).toBe('implementing')
@@ -224,7 +225,7 @@ test('hand-off status lines', () => {
   // a box narrow enough to cut the label keeps its width and ends the label with …
   const tight = layoutWithLanes(
     [m(1, 'r1'), ...[2, 3, 4, 5, 6].map((i) => m(i, `x${i}`, ['r1'])), m(7, 'p', ['x2', 'x3', 'x4', 'x5', 'x6'])],
-    { p: view({ status: 'implemented', attempts: 1 }) },
+    { p: view({ status: 'implemented', leadRounds: 1 }) },
     40,
   ).rows
   const prow = tight.find((r) => r.key === 'p:status')!
@@ -233,20 +234,20 @@ test('hand-off status lines', () => {
   if (len(prow.body) - 4 < len(expected.p)) expect(prow.body).toContain('…')
 })
 
-test('stuck box shows the stuck mark', () => {
-  const rows = layoutGraph([m(1, 'k')], { k: view({ status: 'stuck', attempts: 1 }) }, 60)
+test('blocked box shows the blocked mark', () => {
+  const rows = layoutGraph([m(1, 'k')], { k: view({ status: 'blocked', leadRounds: 1 }) }, 60)
   const row = rows.find((r) => r.key === 'k:status')!
-  expect(row.body).toContain('⊘ stuck')
+  expect(row.body).toContain('⊘ blocked')
   expect(row.body).not.toContain('awaiting')
-  expect(STATUS_MARK.stuck).toBe('⊘')
-  expect(len(STATUS_MARK.stuck)).toBe(1)
+  expect(STATUS_MARK.blocked).toBe('⊘')
+  expect(len(STATUS_MARK.blocked)).toBe(1)
   expect(len(row.body)).toBe(60)
 })
 
 test('header running idle done', () => {
   const counts: Record<Status, number> = {
-    waiting: 3, ready: 0, implementing: 1, implemented: 0, verifying: 1, verified: 0,
-    failed: 0, fixing: 0, passed: 0, merged: 2, stuck: 0,
+    waiting: 3, ready: 0, implementing: 1, implemented: 0, verifying: 1, failed: 0,
+    fixing: 0, passed: 0, done: 2, blocked: 0, 'waiting-on-user': 0,
   }
   const title = 'A very long change title that would never fit beside the counts in a narrow pane'
   const cases: Array<[RunClock, string]> = [
@@ -259,7 +260,7 @@ test('header running idle done', () => {
     expect(len(header)).toBeLessThanOrEqual(80)
     expect(header).not.toContain('\n')
     expect(header.endsWith(` — ${tail}`)).toBe(true)
-    expect(header).toContain('2 merged · 1 verifying · 1 implementing · 3 waiting')
+    expect(header).toContain('2 done · 1 verifying · 1 implementing · 3 waiting')
     expect(len(headerLine(title, counts, clock, 40))).toBeLessThanOrEqual(40)
   }
   expect(headerLine(title, counts, { phase: 'running', elapsedMs: 125_000 }, 80).endsWith('idle')).toBe(false)
@@ -268,21 +269,21 @@ test('header running idle done', () => {
 test('band lists hand-offs and idle', () => {
   const ms = [m(1, 'a'), m(2, 'b', ['a']), m(3, 'c', ['a']), m(4, 'd', ['b', 'c']), m(5, 'e')]
   const busy = {
-    a: view({ status: 'merged' }),
+    a: view({ status: 'done' }),
     b: view({ status: 'verifying' }),
     c: view({ status: 'implemented' }),
     d: view({ status: 'waiting' }),
-    e: view({ status: 'stuck' }),
+    e: view({ status: 'blocked' }),
   }
-  expect(bandLine(ms.slice(0, 4), busy, 100)).toBe('rpir: 1 merged · M2 verifying · M3 implemented')
-  // stuck and not-started milestones are left out
-  expect(bandLine(ms, busy, 100)).toBe('rpir: 1 merged · M2 verifying · M3 implemented')
+  expect(bandLine(ms.slice(0, 4), busy, 100)).toBe('rpir: 1 done · M2 verifying · M3 implemented')
+  // not-started milestones are left out, blocked ones listed
+  expect(bandLine(ms, busy, 100)).toBe('rpir: 1 done · M5 blocked · M2 verifying · M3 implemented')
   const quiet = { ...busy, b: view({ status: 'implemented' }) }
-  expect(bandLine(ms.slice(0, 4), quiet, 100)).toBe('rpir: 1 merged · M2 implemented · M3 implemented · idle')
+  expect(bandLine(ms.slice(0, 4), quiet, 100)).toBe('rpir: 1 done · M2 implemented · M3 implemented · idle')
   const handOffs = {
     a: view({ status: 'passed' }), b: view({ status: 'failed' }),
-    c: view({ status: 'verified' }), d: view({ status: 'ready' }),
+    c: view({ status: 'waiting-on-user' }), d: view({ status: 'ready' }),
   }
-  expect(bandLine(ms.slice(0, 4), handOffs, 100)).toBe('rpir: 0 merged · M1 passed · M2 failed · M3 verified · idle')
+  expect(bandLine(ms.slice(0, 4), handOffs, 100)).toBe('rpir: 0 done · M1 passed · M2 failed · M3 waiting-on-user · idle')
   expect(len(bandLine(ms.slice(0, 4), quiet, 20))).toBeLessThanOrEqual(20)
 })

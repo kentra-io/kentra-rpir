@@ -345,6 +345,7 @@ done
 rmdir docs 2> /dev/null
 
 if [ -d "$old" ]; then
+  # shellcheck disable=SC2012 # ls -A only names what was left, for the user to read
   if rmdir "$old" 2> /dev/null; then say "removed $old/"; else say "left in $old/: $(ls -A "$old" | tr '\n' ' ')"; fi
 fi
 

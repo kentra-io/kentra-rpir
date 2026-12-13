@@ -1,6 +1,8 @@
 #!/bin/sh
 # Fails when the plugin's shipped files (skills, agents, templates, workflows,
-# scripts) contain a forbidden term.
+# scripts) contain a forbidden term, and when hand-edited state comes back:
+# the old state file name in skills/ and README.md, or a "sets `status: X`"
+# instruction in skills/, docs/process.md and README.md (rpir writes the status).
 # Usage: sh tests/check-forbidden.sh [root]
 #   no argument: checks the repo, then self-tests on scratch copies. With a
 #   root: checks only that root. POSIX sh; run from anywhere.
@@ -27,10 +29,10 @@ check_root() { # check_root <root>
     [ -d "$1/$d" ] && dirs="$dirs $1/$d"
   done
   rc=0
-  [ -n "$dirs" ] || return 0
   while IFS= read -r term; do
+    hits=
     # shellcheck disable=SC2086 # $dirs is deliberately unquoted: it holds several paths
-    hits=$(grep -rniE -e "$term" $dirs 2>/dev/null)
+    [ -n "$dirs" ] && hits=$(grep -rniE -e "$term" $dirs 2>/dev/null)
     if [ -n "$hits" ]; then
       printf '%s\n' "$hits" | while IFS= read -r hit; do
         echo "FAIL - forbidden term '$term': $hit"
@@ -42,7 +44,32 @@ check_root() { # check_root <root>
   done <<EOT
 $terms
 EOT
+  check_scoped "$1" 'implement-state\.json' skills README.md || rc=1
+# shellcheck disable=SC2016 # the backticks are literal text in the string
+  check_scoped "$1" '(^|[^a-z])(sets?|edits?|marks?)( the spec.s)? `status: [a-z-]+`' skills docs/process.md README.md || rc=1
+  skip='/(cli/internal/tracker/[^:]*|docs/tracker\.md):' check_scoped "$1" "backlog(\.md)?('s)? milestone" skills docs cli hooks || rc=1
+  check_scoped "$1" '(^|[^a-z])cards?([^a-z]|$)' skills docs cli hooks || rc=1
   return $rc
+}
+
+# check_scoped <root> <pattern> <path>...: paths are relative to the root; a missing one is skipped.
+# A hit whose line matches the regex in $skip is ignored.
+check_scoped() {
+  root=$1; pattern=$2; shift 2
+  paths=
+  for q in "$@"; do
+    [ -e "$root/$q" ] && paths="$paths $root/$q"
+  done
+  [ -n "$paths" ] || return 0
+  # shellcheck disable=SC2086 # $paths is deliberately unquoted: it holds several paths
+  hits=$(grep -rHniE -e "$pattern" $paths 2>/dev/null | grep -vE -e "${skip:-^\$}")
+  if [ -n "$hits" ]; then
+    printf '%s\n' "$hits" | while IFS= read -r hit; do
+      echo "FAIL - forbidden pattern '$pattern': $hit"
+    done
+    return 1
+  fi
+  echo "ok   - no '$pattern' in $*"
 }
 
 if [ $# -gt 0 ]; then
@@ -103,5 +130,49 @@ else
   echo "FAIL - self-test: planted /kentra-rpir:spec gave exit $rc: $out"
   fails=1
 fi
+
+mkdir "$tmp/status"
+cp -R skills "$tmp/status/skills"
+target=$(find "$tmp/status/skills" -type f | head -n 1)
+  # shellcheck disable=SC2016 # the backticks are literal text in the pattern
+echo 'Set the spec'"'"'s `status: implementing`.' >> "$target"
+out=$(sh "$self" "$tmp/status" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "$target"; then
+  echo "ok   - a planted hand-set status fails and its file is named"
+else
+  echo "FAIL - self-test: planted status line gave exit $rc: $out"
+  fails=1
+fi
+
+mkdir "$tmp/oldfile"
+cp README.md "$tmp/oldfile/README.md"
+echo 'see implement-state.json' >> "$tmp/oldfile/README.md"
+out=$(sh "$self" "$tmp/oldfile" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "$tmp/oldfile/README.md"; then
+  echo "ok   - a planted implement-state.json fails and its file is named"
+else
+  echo "FAIL - self-test: planted old state file gave exit $rc: $out"
+  fails=1
+fi
+
+# plant <name> <file> <line>: a copy of skills/ and docs/ with <line> appended to <file> must fail naming that file and line.
+plant() {
+  mkdir "$tmp/$1"
+  cp -R skills docs "$tmp/$1/"
+  target="$tmp/$1/$2"
+  echo "$3" >> "$target"
+  out=$(sh "$self" "$tmp/$1" 2>&1)
+  rc=$?
+  if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "$target:$(wc -l < "$target" | tr -d ' '):$3"; then
+    echo "ok   - Backlog.md milestone and card stay out: a planted $1 fails and names its file and line"
+  else
+    echo "FAIL - self-test: planted $1 gave exit $rc: $out"
+    fails=1
+  fi
+}
+plant milestone skills/plan/SKILL.md "Create the Backlog.md milestone first."
+plant card docs/process.md "Move the card to Done."
 
 exit $fails

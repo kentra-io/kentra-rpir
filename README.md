@@ -1,13 +1,14 @@
 # kentra-rpir
 
 A Claude Code plugin that runs one change (a feature, a bug or a chore) from
-idea to merged code, in three stages:
+idea to merged code, in four stages:
 
 | Stage | Skill | You | It writes |
 |---|---|---|---|
 | **plan** | `/kentra-rpir:plan` | answer questions, agree the spec, approve the plan | `spec.md`, `plan.yaml`, research reports |
-| **implement** | `/kentra-rpir:implement` | settle what the orchestrator asks, check the `human:` criteria | code, `impl-report.md` |
-| **review** | `/kentra-rpir:review` | review the code | `spec-retro.md`, findings in the registries |
+| **implement** | `/kentra-rpir:implement`, ending in self-review | settle what the orchestrator asks, check the `human:` criteria | code, `impl-report.md` with the self-review findings |
+| **review** | `/kentra-rpir:review` | review the code | your corrections as `R` findings in `impl-report.md` |
+| **complete** | `/kentra-rpir:complete` | merge, then run it again | `spec-retro.md`, findings in the registries |
 
 `/kentra-rpir:research` runs the research pool on its own, outside a change.
 `/kentra-rpir:improve` and `/kentra-rpir:improve-plugin` turn the findings that
@@ -48,12 +49,17 @@ whole process.
 /plugin marketplace add kentra-io/kentra-agentic-plugins
 /plugin install kentra-rpir@kentra-agentic-plugins
 brew install kentra-io/tap/milestoned-plan-dag
+brew install kentra-io/tap/rpir
 ```
 
 Needs `milestoned-plan-dag` 0.5.0 or later (`brew upgrade
 kentra-io/tap/milestoned-plan-dag`) and `jq` 1.6 or later. `node` 18 or later is
 optional: without it the findings are not recorded, and the nudge and the
 `improve` skills do nothing.
+
+The stages need the `rpir` CLI 0.8.0 or later on PATH (`brew install
+kentra-io/tap/rpir`, `brew upgrade kentra-io/tap/rpir`); a stage stops with the
+install line otherwise. `rpir` writes all of a change's state.
 
 Optional: [`adr-sourced-constitution`](https://github.com/kentra-io/adr-sourced-constitution)
 for a project constitution that the plan stage and its reviewer read.
@@ -71,14 +77,16 @@ stages stop on it and do not migrate it.
 
 1. `/kentra-rpir:plan` with the idea, bug or chore. Answer the questions, confirm
    the tier, agree the spec, and approve the plan. The stage commits the change
-   folder.
+   folder, the first of the commits `rpir` makes at stage boundaries.
 2. `/kentra-rpir:implement` builds it on an integration branch in
    `.worktrees/<slug>/`, pushes it, and opens a pull request when the remote is GitHub and gh is
-   authenticated.
-3. `/kentra-rpir:review` presents the change for your code review while the retro
-   runs, then applies the findings of the audit, when one is configured. The
-   retro records its findings in the registries and review shows one line.
-4. `/kentra-rpir:improve` ranks the findings recorded in the project, proposes
+   authenticated. It runs self-review on the result and ends ready for review.
+3. `/kentra-rpir:review` is your code review: it presents the change and the
+   self-review findings, fixes what you ask for and records each correction.
+4. `/kentra-rpir:complete` marks the change done, runs the retro, which records
+   its findings in the registries, and removes the milestone worktrees. Run it
+   again after merging to remove the integration branch.
+5. `/kentra-rpir:improve` ranks the findings recorded in the project, proposes
    the top five, and carries out the ones you accept.
    `/kentra-rpir:improve-plugin` does the same for kentra-rpir itself.
 
@@ -98,24 +106,26 @@ number of milestones in progress at once, the verifier's cache window, the
 worktree location, and the `audit`. [`docs/process.md`](docs/process.md#rpirconfigyaml)
 explains every key.
 
-**User.** The first stage run on a machine asks four questions in one message and
+**User.** The first stage run on a machine asks five questions in one message and
 writes `${XDG_CONFIG_HOME:-~/.config}/kentra-rpir/config.yaml` from
 [`templates/user-config.yaml`](templates/user-config.yaml): record plugin
 findings from retros (default yes), nudge about them at session start (default
-no), the path of the plugin source (asked only when the nudge is on), and a
-default audit skill (default none). [`docs/process.md`](docs/process.md#the-user-config)
+no), the path of the plugin source (asked only when the nudge is on), a
+default audit skill (default none), and this machine's label for change claims
+(such as `factory-1`, never a hostname or username). [`docs/process.md`](docs/process.md#the-user-config)
 describes the keys.
 
 **Audit.** Set `audit: { skill: ponytail:ponytail-audit, args: "" }` in
-`rpir/config.yaml` or the user config, and `/kentra-rpir:implement` launches that
-skill in the background on each repository when it finishes. `/kentra-rpir:review`
-applies the findings it judges worth applying and records each decision in
-`<change>/audit/<repo>.md`.
+`rpir/config.yaml` or the user config, and self-review runs that skill on each
+repository when `/kentra-rpir:implement` finishes: it is the default entry of
+`selfReview.reviewers`. List more reviewers, each `{ skill | agent, args }`, under
+`selfReview.reviewers` in `rpir/config.yaml`. Self-review fixes or declines
+each finding and records it in `impl-report.md`.
 
 ## Watching an implement run
 
 While `/kentra-rpir:implement` runs, a side pane draws the plan as a
-graph. A small-tier change, which has no plan file, shows as one
+graph. A small-tier change has a one-milestone plan, so it shows as one
 milestone.
 
 - **One box per milestone**, in dependency order, with lanes in a
@@ -208,20 +218,9 @@ that instead of toggling the pane.
 
 **Requirements and limits.** The pane needs Claude Code 2.1.287 or
 later. On older versions the rest of the plugin should work as
-before, without the pane. The pane rebuilds the run from the
-session's transcript, so a session that continues under a new id (a
-background hand-off, a resume) shows the run where it is, and the
-orchestrator's every turn end checks the pane against the transcript.
-Timings come from the last session's record when there is one; a box
-the pane first learns of from the transcript counts its time from
-then. The pane finds the plan through the change's `.local/sessions`
-file that registers the session, also when the session started in a folder
-above the project (a folder of several repositories). It recognises a
-dispatch by the prompt's first line; when the prompt points to a file
-instead, by that file's name (`m<n>-<slug>.lead.<k>.md`,
-`m<n>-<slug>.verify.<k>.md`) or, for a lead or verifier agent, by its
-description (`Lead M<n> <slug>`, `Verify M<n> <slug>`). A run in
-another terminal is not shown.
+before, without the pane. The pane reads the change's `state.json`
+and `activity.json`, written by `rpir`, so any session, also after the
+orchestrator ended, shows the same graph. It shows nothing for a `state.json` whose `schema` it does not know.
 
 ## History
 

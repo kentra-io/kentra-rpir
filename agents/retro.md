@@ -21,7 +21,10 @@ help, and do not fail on an unexpected field.
 
 ## The process you are reading
 
-A kentra-rpir change runs three stages: `plan`, `implement` and `review`.
+A kentra-rpir change runs four stages: `plan`; `implement`, ending in
+`self-review` (reviewers' findings settled and recorded as S rows, then
+`in-review`); `review` (the user's code review, corrections recorded as R rows);
+and `complete` (done, the retro, cleanup).
 Each role below is a separate transcript with its own context. What each one
 should do is the baseline a deviation is measured against.
 

@@ -1,5 +1,6 @@
 #!/bin/sh
 # Tests for scripts/migrate-layout.sh. POSIX sh; run from the repo root.
+# shellcheck disable=SC2016 # the single-quoted $ strings are literal expected text
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 script="$here/scripts/migrate-layout.sh"

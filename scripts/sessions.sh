@@ -105,10 +105,12 @@ case "$cmd" in
       exit 2
     fi
     # ls -t sorts newest first; a change folder name holds no whitespace
+    # shellcheck disable=SC2012 # POSIX sh has no other way to sort by mtime
     newest=$(ls -t "$project"/rpir/changes/*/.local/sessions 2>/dev/null | head -n 1)
     [ -n "$newest" ] || exit 1
     pick=$newest
     if [ -n "$sid" ]; then
+      # shellcheck disable=SC2045 # as above: ls -t is the only portable mtime sort
       for f in $(ls -t "$project"/rpir/changes/*/.local/sessions 2>/dev/null); do
         if awk -v id="$sid" '{ sub(/\r$/, "") } $1 == id { f = 1 } END { exit !f }' "$f"; then
           pick=$f

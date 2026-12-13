@@ -6,7 +6,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/kentra-io/kentra-rpir/cli/internal/state"
 	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
 )
 
@@ -116,4 +118,28 @@ func TestConcurrentRecordsKeepStateCurrent(t *testing.T) {
 	if n := strings.Count(read(t, filepath.Join(dir, "rpir/changes", name, ".local/events.jsonl")), "\n"); n != 21 {
 		t.Fatalf("log has %d lines", n)
 	}
+}
+
+func TestRecordWaitsOnStateLock(t *testing.T) {
+	dir := t.TempDir()
+	const name = "2026-12-01-locked"
+	write(t, filepath.Join(dir, "rpir/changes/.keep"), "")
+	mustRun(t, dir, "change", "create", name)
+	done := make(chan struct{})
+	err := state.Lock(filepath.Join(dir, "rpir/changes", name, ".local"), func() error {
+		go func() {
+			mustRun(t, dir, "change", "step", name, "report")
+			close(done)
+		}()
+		select {
+		case <-done:
+			t.Error("record ran while state.Lock was held")
+		case <-time.After(300 * time.Millisecond):
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
 }

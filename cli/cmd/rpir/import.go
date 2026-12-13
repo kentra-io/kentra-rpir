@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/events"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
@@ -16,53 +15,24 @@ import (
 
 func (c *ctx) localDir(rel string) string { return filepath.Join(c.root, rel, ".local") }
 
-// withLock serialises writers of one change's log and state.json; flock is per open file, so it holds across goroutines and processes.
-func withLock(dir string, fn func() error) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	return fn()
-}
-
 func rebuild(dir string) (s state.State, err error) {
-	err = withLock(dir, func() error {
-		s, err = deriveAndWrite(dir)
-		return err
+	err = state.Lock(dir, func() error {
+		evs, err := events.Read(dir)
+		if err != nil {
+			return err
+		}
+		if s, err = state.Derive(evs); err != nil {
+			return err
+		}
+		return state.Write(dir, s)
 	})
 	return s, err
 }
 
-func deriveAndWrite(dir string) (state.State, error) {
-	evs, err := events.Read(dir)
-	if err != nil {
-		return state.State{}, err
-	}
-	s, err := state.Derive(evs)
-	if err != nil {
-		return s, err
-	}
-	return s, state.Write(dir, s)
-}
-
 func (c *ctx) record(rel, name string, fields map[string]any) error {
-	dir := c.localDir(rel)
-	return withLock(dir, func() error { return c.recordLocked(rel, name, fields) })
-}
-
-func (c *ctx) recordLocked(rel, name string, fields map[string]any) error {
-	dir := c.localDir(rel)
-	if err := events.Append(dir, events.Event{Name: name, Fields: fields}); err != nil {
-		return err
-	}
-	_, err := deriveAndWrite(dir)
+	_, err := state.Update(c.localDir(rel), func(state.State) ([]events.Event, error) {
+		return []events.Event{{Name: name, Fields: fields}}, nil
+	})
 	return err
 }
 
@@ -113,9 +83,10 @@ func (c *ctx) load(rel string) (state.State, error) {
 		return state.State{}, err
 	}
 	if len(evs) == 0 {
-		err := withLock(dir, func() error {
-			if evs, err := events.Read(dir); err != nil || len(evs) > 0 {
-				return err
+		// Update hands fn a zero State only for an empty log
+		_, err := state.Update(dir, func(s state.State) ([]events.Event, error) {
+			if s.Schema != 0 {
+				return nil, nil
 			}
 			return c.importChange(rel)
 		})
@@ -126,10 +97,10 @@ func (c *ctx) load(rel string) (state.State, error) {
 	return rebuild(dir)
 }
 
-func (c *ctx) importChange(rel string) error {
+func (c *ctx) importChange(rel string) ([]events.Event, error) {
 	path := filepath.Join(c.root, rel, "spec.md")
 	if _, err := os.Stat(path); err != nil {
-		return fail("%s has no spec.md", rel)
+		return nil, fail("%s has no spec.md", rel)
 	}
 	source := "main"
 	if slug := project.Slug(rel); project.HasRemote(c.root) {
@@ -138,10 +109,10 @@ func (c *ctx) importChange(rel string) error {
 		if out, err := c.git(c.root, "show", ref+":"+rel+"/spec.md"); err == nil {
 			tmp := filepath.Join(c.localDir(rel), "imported-spec.tmp")
 			if err := os.MkdirAll(filepath.Dir(tmp), 0o755); err != nil {
-				return err
+				return nil, err
 			}
 			if err := os.WriteFile(tmp, []byte(out+"\n"), 0o644); err != nil {
-				return err
+				return nil, err
 			}
 			defer os.Remove(tmp)
 			path, source = tmp, ref
@@ -149,15 +120,15 @@ func (c *ctx) importChange(rel string) error {
 	}
 	fm, err := spec.ReadFrontMatter(path)
 	if err != nil {
-		return fail("%v", err)
+		return nil, fail("%v", err)
 	}
 	status := str(fm, "status")
 	if status == "" {
-		return fail("%s: spec.md has no status: line; set one of %v and retry", rel, state.ChangeStatuses)
+		return nil, fail("%s: spec.md has no status: line; set one of %v and retry", rel, state.ChangeStatuses)
 	}
-	return c.recordLocked(rel, "change-imported", map[string]any{
+	return []events.Event{{Name: "change-imported", Fields: map[string]any{
 		"change": rel, "title": str(fm, "title"), "tier": str(fm, "tier"), "status": status, "source": source,
-	})
+	}}}, nil
 }
 
 func cmdState(c *ctx, args []string) error {

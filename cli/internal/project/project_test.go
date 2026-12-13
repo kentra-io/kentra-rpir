@@ -35,6 +35,26 @@ func TestRootFromLinkedWorktree(t *testing.T) {
 	}
 }
 
+func TestRootInSubmodule(t *testing.T) {
+	testtool.Require(t, "git")
+	testtool.GitEnv(t)
+	lib := t.TempDir()
+	testtool.Git(t, lib, "init")
+	testtool.Git(t, lib, "commit", "--allow-empty", "-m", "init")
+	parent := t.TempDir()
+	testtool.Git(t, parent, "init")
+	testtool.Git(t, parent, "-c", "protocol.file.allow=always", "submodule", "add", lib, "lib")
+	sub := filepath.Join(parent, "lib")
+	wt := filepath.Join(sub, ".worktrees", "w")
+	testtool.Git(t, sub, "worktree", "add", "-b", "w", wt)
+	for _, from := range []string{sub, wt} {
+		got, err := Root(from)
+		if err != nil || got != real(t, sub) {
+			t.Errorf("Root(%s) = %q, %v; want %q", from, got, err, real(t, sub))
+		}
+	}
+}
+
 func TestRootOutsideGit(t *testing.T) {
 	testtool.Require(t, "git")
 	testtool.GitEnv(t)

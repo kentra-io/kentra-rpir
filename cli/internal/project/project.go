@@ -42,7 +42,11 @@ func Root(cwd string) (string, error) {
 			return "", err
 		}
 		first, _, _ := strings.Cut(out, "\n")
-		root = strings.TrimPrefix(first, "worktree ")
+		// In a submodule the first entry is its git dir under .git/modules, not its checkout.
+		root, err = Git(strings.TrimPrefix(first, "worktree "), "rev-parse", "--show-toplevel")
+		if err != nil {
+			return "", err
+		}
 	} else {
 		for d := cwd; ; d = filepath.Dir(d) {
 			if st, err := os.Stat(filepath.Join(d, "rpir")); err == nil && st.IsDir() {

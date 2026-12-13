@@ -375,7 +375,7 @@ func criteriaCount(board, id string) (int, error) {
 	for _, m := range countRe.FindAllStringSubmatch(out, -1) {
 		if m[1] != "" {
 			cur = m[1]
-		} else if cur == id {
+		} else if strings.EqualFold(cur, id) {
 			return strconv.Atoi(m[2])
 		}
 	}

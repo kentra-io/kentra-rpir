@@ -1073,3 +1073,23 @@ func TestEpicFolderOutsideChangesIsRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestImportedDoneMatchesLowercaseIssue(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.Require(t, "milestoned-plan-dag")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	bare := withOrigin(t, work)
+	reviewed(t, work, 2)
+	rpir(t, work, "change", "status", alpha, "in-review")
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	testtool.Git(t, filepath.Dir(clone), "clone", "-q", bare, clone)
+	wt := filepath.Join(clone, ".worktrees", "alpha")
+	testtool.Git(t, clone, "worktree", "add", "-q", "-b", "rpir/alpha", wt, "origin/rpir/alpha")
+	spec := filepath.Join(wt, alphaSpec)
+	write(t, spec, strings.Replace(read(t, spec), "TASK-1", "task-1", 1))
+	rpir(t, clone, "change", "create", alpha)
+	rpir(t, clone, "change", "status", alpha, "done")
+	expect(t, "done", only(t, clone), "Done", 3, 3, "tier:standard")
+}

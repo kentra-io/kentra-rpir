@@ -30,7 +30,9 @@ read the code.
 **Where things are:**
 - the config is `rpir/config.yaml` (defaults:
   `${CLAUDE_PLUGIN_ROOT}/templates/config.yaml`);
-- change folders are `rpir/changes/<YYYY-MM-DD-slug>/`;
+- change folders are `rpir/changes/<YYYY-MM-DD-slug>/`; `<slug>` is the
+  folder name without its date, as `rpir` derives it for branch and worktree
+  names (`2026-01-05-add-login` → `rpir/add-login`, `.worktrees/add-login`);
 - the dispatch prompts are `${CLAUDE_SKILL_DIR}/lead-prompt.md` and
   `${CLAUDE_SKILL_DIR}/verifier-prompt.md`;
 - the report template is `${CLAUDE_PLUGIN_ROOT}/templates/impl-report.md`;

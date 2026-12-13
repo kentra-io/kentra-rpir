@@ -12,7 +12,9 @@ records its findings; the user decides improvements later, through
 **Where things are:**
 - the config is `rpir/config.yaml` (defaults:
   `${CLAUDE_PLUGIN_ROOT}/templates/config.yaml`);
-- change folders are `rpir/changes/<YYYY-MM-DD-slug>/`;
+- change folders are `rpir/changes/<YYYY-MM-DD-slug>/`; `<slug>` is the
+  folder name without its date, as `rpir` derives it for branch and worktree
+  names (`2026-01-05-add-login` → `rpir/add-login`, `.worktrees/add-login`);
 - the retro template is `${CLAUDE_PLUGIN_ROOT}/templates/spec-retro.md`;
 - the plugin version is `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`;
 - worktree and branch layout: `${CLAUDE_PLUGIN_ROOT}/docs/process.md`,

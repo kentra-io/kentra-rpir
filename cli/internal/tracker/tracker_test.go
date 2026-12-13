@@ -246,6 +246,16 @@ func TestProjectionFailureNeverFailsState(t *testing.T) {
 	}
 }
 
+func TestEpicIsNotProjectedAsATask(t *testing.T) {
+	log := stub(t, "[ \"$1\" = --version ] && echo 1.57.4\nexit 0\n")
+	dir := stubProject(t, "backlog")
+	write(t, filepath.Join(dir, "rpir/changes/epic/spec.md"), strings.Replace(specText("epic", "agreed", "issue: .#m-0\n"), "type: feature", "type: epic", 1))
+	rpir(t, dir, "list")
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "task edit m-0") {
+		t.Fatalf("epic projected as a task:\n%s", b)
+	}
+}
+
 func TestOffWithoutTrackerKey(t *testing.T) {
 	log := stub(t, "exit 0\n")
 	dir := stubProject(t, "none")

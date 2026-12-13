@@ -290,6 +290,10 @@ func Project(root string, s state.State) error {
 	if !Enabled(root) {
 		return nil
 	}
+	// An epic's issue is a Backlog.md milestone, not a task.
+	if field(SpecOf(root, s.Change), "type") == "epic" {
+		return nil
+	}
 	repo, id, ok := strings.Cut(issueOf(root, s), "#")
 	if !ok || id == "" {
 		return nil

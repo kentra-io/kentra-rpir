@@ -256,7 +256,7 @@ func TestRejectedPushOnHeldClaimIsNotReportedAsClaimed(t *testing.T) {
 	if err := os.Chmod(hook, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"claim", "release", change}, {"claim", "take", change, "--stage", "implement"}} {
+	for _, args := range [][]string{{"claim", "release", change}, {"claim", "take", change, "--stage", "review"}} {
 		_, errOut, code := a.run(t, args...)
 		if code == 0 || strings.Contains(errOut, "is claimed") {
 			t.Fatalf("%v: exit %d, stderr %q", args, code, errOut)

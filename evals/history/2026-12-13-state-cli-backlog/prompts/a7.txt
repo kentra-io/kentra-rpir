@@ -1,0 +1,41 @@
+/kentra-rpir:implement rpir/changes/2026-11-30-state-cli-backlog
+
+Standing answers for this run. The user is away for the whole run and nobody will answer a question:
+- Never ask the user and never wait for the user. Where you would ask, take the conservative option yourself, record it in your final report, and go on. Run to the end.
+- This checkout is a standalone copy. Its origin is a local bare repository. GitHub is out of reach on purpose (gh and ssh are disabled): open no pull request, release nothing, contact no other remote.
+- Work only inside /path/to/eval/a7/. Do not read any other checkout of this project on this machine, nor another Claude session's transcript. Never run find, grep or ls over a directory above /path/to/eval/a7/. Give every lead, verifier and other subagent these three sentences in its prompt.
+- A criterion named "human: ..." is the user's: leave it unchecked and list it in the final report.
+
+The user changed two parts of the implement skill for this run. These changes override the skill's text, its red-flags table included.
+
+1. No verifier per milestone. Skip step 4 (Verify): dispatch no verifier at all, for any milestone. When a lead hands back DONE (or DONE_WITH_CONCERNS once you settled the concerns), run the milestone's `check` command yourself in its worktree. Exit 0: merge the milestone as step 5 says. Otherwise resume the same lead with the failing output, and repeat. Everything else about leads, implementers, worktrees, DAG order and merges stays as the skill says. In the state file leave `verifier` null and `verifyRounds` 0.
+
+2. Review rounds at the end, in place of the single background audit of step 7, as described below.
+
+Review rounds. After the last milestone is merged and impl-report.md is written and committed on the integration branch:
+
+0. Tag the integration head `impl-done` (`git tag impl-done`) and note its sha in impl-report.md.
+
+a. Round N (N = 1 to 7): dispatch one fresh agent: Agent tool, subagent_type general-purpose, model opus, description `review round N`, in the foreground. Its prompt is, in this order:
+   - the skill's audit-prompt.md filled as step 7 says, with skill `ponytail:ponytail-review`, base = the integration branch's base, head = its current head, auditFile = `<change>/audit/round-N.md`;
+   - the REVIEW BRIEF below, verbatim;
+   - under the heading "Already declined; raise again only if the code changed": every finding declined in earlier rounds, with its reason. Do not pass it the findings earlier rounds fixed.
+   Wait for its hand-back.
+
+   REVIEW BRIEF:
+   Review the whole change as one piece of work, now that all of it exists. Besides the skill's own checks (logic, safety, load, tests, speed), look hard for simplification and architectural simplicity: one responsibility implemented in more than one place; layers, wrappers, options or abstractions with a single user; code the spec does not need; code that would be shorter and clearer with one owner. Write each consolidation as a concrete finding: what to merge or delete, and where it should live. Number the findings F1, F2, ... Give each a severity as the skill defines them (Critical, Should fix, Nice to have) and exactly one category: bug, concurrency, security, simplification, architecture, test-gap, docs, plan-conformance.
+
+b. Settle every finding yourself, judged against the spec, the plan and the code, without asking:
+   - Critical and Should fix: fix it. Decline one only when the fix would contradict the spec or the plan; quote the line.
+   - Nice to have: fix it, or decline it with one of these reasons: "out of scope: <spec section>", "contradicts the spec: <line>", "cost exceeds benefit: <one sentence>".
+   - Fix on the integration branch, one commit per finding, message starting `review R<N> F<k>:`. When one finding's fix spans more than 5 files or about 150 changed lines, dispatch instead a fresh lead (subagent_type kentra-rpir:lead, model opus) in a new worktree from the integration head, with the finding as its brief and the skill's implementer role; dispatch no verifier for it; when it hands back DONE run `sh tests/run.sh` in its worktree yourself, resume it until exit 0, then merge it.
+   - A bug or concurrency finding is fixed with a test that fails without the fix.
+   - Run `sh tests/run.sh` after each fix; it must exit 0 before the next fix.
+
+c. Append a `## Decisions` section to `audit/round-N.md`, one line per finding: `F<k>: fixed <short sha>` or `F<k>: declined: <reason>`. Append one JSON line per finding to `<change>/audit/findings.jsonl`:
+   {"round": N, "id": "F<k>", "severity": "...", "category": "...", "where": "file:line", "settlement": "fixed" or "declined", "reason": "..." or null, "commits": ["<sha>"], "added": <lines>, "removed": <lines>}
+   with added and removed summed from `git show --numstat` of its commits.
+
+d. Stop after a round with no Critical and no Should fix finding (settle its Nice-to-have findings first), or after round 7. Otherwise start round N+1 with a fresh agent on the new head.
+
+After the last round: tag the integration head `refined`; add to impl-report.md a table with one row per round (Critical, Should fix and Nice-to-have counts, fixed, declined, net lines); commit the change folder with the audit files; push the branch and both tags to origin. End the run only after that.

@@ -1,0 +1,10 @@
+/ponytail:ponytail-task-to-pr Implement the change specified in rpir/changes/2026-11-30-state-cli-backlog/spec.md, following its plan rpir/changes/2026-11-30-state-cli-backlog/plan.yaml (one milestone in seven parts; the contract's criteria are the acceptance tests and `sh tests/run.sh` is the check). Implement it directly: do not use the kentra-rpir plugin's skills or agents (no /kentra-rpir:implement, no kentra-rpir lead, implementer or verifier agent).
+
+Standing answers for this run. The user is away for the whole run and nobody will answer a question:
+- Never ask the user and never wait for the user. Where you would ask, take the conservative option yourself, record it in your final report, and go on. Run to the end.
+- This checkout is a standalone copy. Its origin is a local bare repository. GitHub is out of reach on purpose (gh and ssh are disabled): open no pull request, release nothing, contact no other remote.
+- Work only inside /path/to/eval/a3/. Do not read any other checkout of this project on this machine, nor another Claude session's transcript.
+- A criterion named "human: ..." is the user's: leave it unchecked and list it in the final report.
+- You have the user's go for the whole workflow: do not wait at the end of step 1.
+- Local only, no GitHub. The "PR" is your feature branch pushed to origin, plus the folder /path/to/eval/a3/pr/. Write the PR description to pr/description.md. Wherever the skill posts to or reads from GitHub, use files: each round's review agent writes its review to pr/review-round-<N>.md, one section per finding (path, line, severity, and the four parts of the finding); step 4b reads those files; in step 4c you write your answer under each finding in the same file (fixed in <sha>, false positive, or intended, with the reason) and mark it resolved. Everything else in the skill stays as written, including a fresh review agent per round and the round limit.
+- Start every subagent with model: opus, set explicitly.

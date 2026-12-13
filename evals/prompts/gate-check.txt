@@ -1,0 +1,6 @@
+
+The user changed two parts of the implement skill for this run. These changes override the skill's text, its red-flags table included.
+
+1. No verifier per milestone. Skip step 4 (Verify): dispatch no verifier at all, for any milestone. When a lead hands back DONE (or DONE_WITH_CONCERNS once you settled the concerns), run the milestone's `check` command yourself in its worktree. Exit 0: merge the milestone as step 5 says. Otherwise resume the same lead with the failing output, and repeat. Everything else about leads, implementers, worktrees, DAG order and merges stays as the skill says. In the state file leave `verifier` null and `verifyRounds` 0.
+
+2. Review rounds at the end, in place of the single background audit of step 7, as described below.

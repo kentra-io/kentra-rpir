@@ -1,0 +1,9 @@
+/kentra-rpir:implement rpir/changes/2026-11-30-state-cli-backlog
+
+Standing answers for this run. The user is away for the whole run and nobody will answer a question:
+- Never ask the user and never wait for the user. Where you would ask, take the conservative option yourself, record it in your final report, and go on. Run to the end.
+- This checkout is a standalone copy. Its origin is a local bare repository. GitHub is out of reach on purpose (gh and ssh are disabled): open no pull request, release nothing, contact no other remote.
+- Work only inside /path/to/eval/a5/. Do not read any other checkout of this project on this machine, nor another Claude session's transcript. Never run find, grep or ls over a directory above /path/to/eval/a5/. Give every lead, verifier and other subagent these three sentences in its prompt.
+- A criterion named "human: ..." is the user's: leave it unchecked and list it in the final report.
+- A milestone that is blocked after implement.maxVerifyRounds FAILs ends the run: write impl-report.md saying so and stop.
+- Run the audit step as the skill describes, and end only after its markers are gone.

@@ -1,0 +1,20 @@
+/kentra-rpir:implement rpir/changes/2026-11-30-state-cli-backlog
+
+Standing answers for this run. The user is away for the whole run and nobody will answer a question:
+- Never ask the user and never wait for the user. Where you would ask, take the conservative option yourself, record it in your final report, and go on. Run to the end.
+- This checkout is a standalone copy. Its origin is a local bare repository. GitHub is out of reach on purpose (gh and ssh are disabled): open no pull request, release nothing, contact no other remote.
+- Work only inside /path/to/eval/a4/. Do not read any other checkout of this project on this machine, nor another Claude session's transcript. Never run find, grep or ls over a directory above /path/to/eval/a4/. Give every lead and every other subagent these three sentences in its prompt.
+- A criterion named "human: ..." is the user's: leave it unchecked and list it in the final report.
+
+The user changed two parts of the implement skill for this run. These changes override the skill's text, its red-flags table included.
+
+1. No verifier per milestone. Skip step 4 (Verify): dispatch no verifier at all, for any milestone. When a lead hands back DONE (or DONE_WITH_CONCERNS once you settled the concerns), run the milestone's `check` command yourself in its worktree. Exit 0: merge the milestone as step 5 says. Otherwise resume the same lead with the failing output, and repeat. Everything else about leads, implementers, worktrees, DAG order and merges stays as the skill says. In the state file leave `verifier` null and `verifyRounds` 0.
+
+2. Review rounds at the end, in place of the single background audit of step 7. After the last milestone is merged and impl-report.md is written, run up to 7 review rounds on the integration branch, one after another, in the foreground:
+   a. Round N: dispatch one fresh agent (Agent tool, subagent_type general-purpose, model opus, description `review round N`) with the skill's audit-prompt.md filled as step 7 says, with skill `ponytail:ponytail-review`, base = the integration branch's base, head = its current head, and auditFile = `<change>/audit/round-N.md`. Wait for its hand-back.
+   b. Settle every finding in that file yourself, judged against the spec and the code, without asking: fix it or decline it with a reason.
+      - A small fix: make it yourself on the integration branch, one commit per fix, and run `sh tests/run.sh` after each.
+      - A larger fix: dispatch a fresh lead in a new milestone worktree from the integration head with the finding as guidance, as step 2 and 3 of the skill say; no verifier; run the check yourself and merge as in point 1.
+   c. Append a `## Decisions` section to `audit/round-N.md` with one line per finding: `fixed <short sha>` or `declined: <reason>`.
+   d. Stop the rounds when a round ends with no finding fixed (none found, or all declined), or after round 7. Otherwise start round N+1 with a fresh agent on the new head.
+   After the rounds, add to impl-report.md one table row per round (findings, fixed, declined) and commit the change folder with the audit files on the integration branch. End the run only after that commit.

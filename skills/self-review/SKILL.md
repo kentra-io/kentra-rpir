@@ -66,7 +66,9 @@ a pass run again on resume is recorded again.
    that step.
 4. **On resume,** the `passes` of `rpir show --json` say which passes each
    repository has recorded: go on from the first one missing, running it
-   from its start. The decisions list is the `declined:` rows of
+   from its start. A repository whose last recorded review round has
+   `high=0` in its `found` is done with review: take it on to the final
+   check, with no further round. The decisions list is the `declined:` rows of
    `impl-report.md`'s Self-review table, and new rows take the next free
    `S<n>`.
 
@@ -130,8 +132,8 @@ repository still in review:
    A user instruction about a finding (fix, decline, resize) overrides your
    judgement. As each finding is settled, append its row under
    `## Self-review` in `impl-report.md`, in the template's table, with
-   resolution `fixed <sha>`, `declined: <reason>` or `open`; every reason is
-   one line. A declined finding joins the decisions list.
+   resolution `fixed <sha>: <reason>`, `declined: <reason>` or `open`; every
+   reason is one line. A declined finding joins the decisions list.
 3. **Record the round:**
    `rpir pass record <change> review --repo <repo> --round <n> --found high=<n>,medium=<n>,low=<n> --fixed <n> --declined <n> --open <n> --lines <n>`,
    `--lines` from the round's fix commits.
@@ -159,8 +161,8 @@ its integration branch. Judge its size:
   it on a pass. At the small tier, build the milestone's fields as "Small
   tier" there says.
 
-The resolution is `fixed <sha>`, the short sha of the fix commit (the merge
-for a larger fix). Its lines count in that round's `--lines`.
+The resolution is `fixed <sha>: <reason>`, with the short sha of the fix
+commit (the merge for a larger fix). Its lines count in that round's `--lines`.
 
 ## 5. Final check
 

@@ -94,9 +94,10 @@ description: |
     background with description `Implement M<n> <slug>` and prompt line 1
     "You are implementing milestone M<n> `<slug>` of the change
     "<title>"." The prompt names the worktree, the milestone, the spec
-    sections and `rules` it needs, and the absolute path of
-    `docs/coding-principles.md` (resolved by the skill from
-    `${CLAUDE_PLUGIN_ROOT}`, PL2). Its final message is a hand-back with
+    sections and `rules` it needs, and the absolute path of the coding
+    principles: the project's `rpir/coding-principles.md` when it exists,
+    else `docs/coding-principles.md` (resolved by the skill from
+    `${CLAUDE_PLUGIN_ROOT}`, PL2; requirement 26). Its final message is a hand-back with
     lines `STATUS:` (DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT, BLOCKED),
     `COMMITS:`, `CHECK:` (command and passed or failed), `CRITERIA:` (one
     line per criterion: name → test, command output or `human:`), `DOCS:`
@@ -132,7 +133,8 @@ description: |
   line each, under `## Decisions the orchestrator made`.
 
   **Requirement map** (the milestone whose criterion covers it):
-  - 1, 6, 7, 9, 26: milestone 3 (build-agents), in `docs/coding-principles.md`.
+  - 1, 6, 7, 9, 26: milestone 3 (build-agents), in `docs/coding-principles.md`;
+    26's project override: milestones 6 (the path passed) and 8 (docs).
   - 2: milestone 3 (code) and milestone 4 (specs and plans).
   - 3: milestone 4 (plan), 6 (implement), 7 (review).
   - 4: milestone 3 (implementer), 4 (plan's `human:` criteria, improve-plugin), 6 (collected at the end).
@@ -674,7 +676,10 @@ milestones:
       - dispatch: one fresh `kentra-rpir:implementer` per milestone, linked
         with `rpir agent add --role implementer`, given the milestone, the
         spec sections and `rules` it needs, the worktree and the coding
-        principles path (requirements 21, 25); an unreachable implementer is
+        principles path (requirements 21, 25); the same path goes to the
+        conformance agent, and is the project's `rpir/coding-principles.md`
+        when that file exists, else the plugin's (requirement 26); an
+        unreachable implementer is
         replaced by a fresh one told which commits the branch has;
       - the gate: on DONE, or DONE_WITH_CONCERNS once settled, the
         orchestrator runs the milestone's check in its worktree; a pass
@@ -743,6 +748,10 @@ milestones:
           given: the template
           when: the command runs
           then: it exits 0, and the Milestones table header is the plan description's (requirement 28)
+        - name: 'sh: grep -q "rpir/coding-principles.md" skills/implement/SKILL.md'
+          given: the milestone's head
+          when: the command runs
+          then: it exits 0, and the line names the plugin's file as the fallback (requirement 26)
         - name: 'human: gate and end verification'
           given: skills/implement/SKILL.md
           when: the user reads it
@@ -857,7 +866,9 @@ milestones:
 
       `docs/process.md` must: update the Roles table (no lead, verifier or
       advisor; implementer dispatched by the orchestrator; conformance;
-      spike-reasoner), the `rpir/config.yaml` block and its notes, Rules,
+      spike-reasoner), the `rpir/config.yaml` block and its notes (with the
+      project's `rpir/coding-principles.md`, which replaces the plugin's
+      coding principles, requirement 26), Rules,
       Reviews (requirement 13), Stage 2 (gate, end verification, modes and
       limits, the blocked ending; the Milestone leads, WAITING and Verifier
       rules sections go), the state log (requirement 5: the current state
@@ -892,7 +903,7 @@ milestones:
         - name: 'human: process.md and README'
           given: docs/process.md and README.md
           when: the user reads them
-          then: they describe requirements 20 to 24 and 28 and the spike-reasoner as this milestone's description lists, and follow writing-for-agents (requirement 27)
+          then: they describe requirements 20 to 24 and 28, the spike-reasoner and the `rpir/coding-principles.md` override as this milestone's description lists, and follow writing-for-agents (requirement 27)
         - name: 'sh tests/run.sh'
           given: the milestone's head with Go, milestoned-plan-dag and claude on PATH
           when: the full check runs
@@ -912,4 +923,5 @@ milestones:
 #   joint review: reserved conformance-fixes slugs in plan sync; old roles accepted on a change with no implementer
 #   compat removed per the user, 2026-12-14
 #   no migration of existing Backlog.md boards: nothing uses the tracker yet (the user, 2026-12-14)
+#   implement: project override rpir/coding-principles.md replaces the plugin's principles (the user, 2026-12-14)
 #   diff review: M5 fixture criteria state what the rewritten cases assert

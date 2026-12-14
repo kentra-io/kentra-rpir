@@ -323,7 +323,10 @@ what the verifier graded per milestone: the repository's full check,
     `docs/coding-principles.md`, states the coding principles the
     implementer builds by and the conformance reviewer grades against; both
     load it, from the path the implement skill resolves under the plugin
-    root and passes in the dispatch prompt. Each principle is one or two lines and yields to the
+    root and passes in the dispatch prompt. A project replaces it with its
+    own `rpir/coding-principles.md`: when that file exists, the implement
+    skill passes its path instead, and the plugin's file is not loaded
+    (the user, 2026-12-14). Each principle is one or two lines and yields to the
     repository's own conventions. Inventory, wording later:
     - follow the repository's existing conventions over these defaults;
     - a method reads at one level of abstraction, at most two; this is a

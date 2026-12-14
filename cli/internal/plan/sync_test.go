@@ -53,7 +53,7 @@ func mustDerive(t *testing.T, evs []events.Event) state.State {
 }
 
 func TestSyncInsertsEditsDrops(t *testing.T) {
-	evs := running(t, ev("milestone-started", "slug", "alpha", "worktree", "w", "branch", "b", "base", "x"), ev("agent-added", "id", "L", "milestone", "alpha", "role", "lead"))
+	evs := running(t, ev("milestone-started", "slug", "alpha", "worktree", "w", "branch", "b", "base", "x"), ev("agent-added", "id", "L", "milestone", "alpha", "role", "implementer"))
 	add, err := Sync(mustDerive(t, evs), resolve(t, "insert-edit-drop.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -74,13 +74,13 @@ func TestSyncInsertsEditsDrops(t *testing.T) {
 }
 
 func TestSyncDropsStartedMilestone(t *testing.T) {
-	evs := running(t, ev("milestone-started", "slug", "gamma", "worktree", "w", "branch", "b", "base", "x"), ev("agent-added", "id", "L", "milestone", "gamma", "role", "lead"))
+	evs := running(t, ev("milestone-started", "slug", "gamma", "worktree", "w", "branch", "b", "base", "x"), ev("agent-added", "id", "L", "milestone", "gamma", "role", "implementer"))
 	add, err := Sync(mustDerive(t, evs), resolve(t, "dropped.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := mustDerive(t, append(evs, add...))
-	want := []state.Dropped{{Slug: "gamma", Lead: "L", Worktree: "w", Branch: "b"}}
+	want := []state.Dropped{{Slug: "gamma", Agent: "L", Worktree: "w", Branch: "b"}}
 	if _, ok := s.Milestones["gamma"]; ok || !slices.Equal(s.Dropped, want) {
 		t.Fatalf("milestones %v dropped %v", s.Milestones, s.Dropped)
 	}

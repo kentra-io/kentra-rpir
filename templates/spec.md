@@ -1,7 +1,7 @@
 ---
 title: <short name>
 type: feature            # feature | bug | chore | epic
-status: draft            # draft | agreed | planned | implementing | in-review | done | cancelled
+status: draft            # draft | agreed | planned | implementing | blocked | in-review | done | cancelled
 tier: standard           # small | standard — proposed by the planning session, confirmed by the user
 epic:                    # <repo>#<epic folder>, when the change belongs to an epic
 issue:                   # tracker link, when a tracker is configured

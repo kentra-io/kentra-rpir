@@ -158,7 +158,7 @@ func TestHookBeforeLink(t *testing.T) {
 	json.Unmarshal(bytes.Split(pend, []byte("\n"))[0], &m)
 	at, _ = m["at"].(string)
 
-	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "lead")
+	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "implementer")
 	evs := readLog(t, work)
 	n := len(evs)
 	if evs[n-2].Name != "agent-added" || evs[n-1].Name != "agent-started" || evs[n-1].Fields["id"] != "L" {
@@ -174,7 +174,7 @@ func TestHookBeforeLink(t *testing.T) {
 
 func TestAgentAddRefusalKeepsPending(t *testing.T) {
 	work := plannedProject(t)
-	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "lead")
+	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "implementer")
 	hookRun(t, work, in(work, "V"), "subagent-start")
 	before := snapshot(t, work)
 	if _, _, code := testtool.Run(t, work, "agent", "add", change, "alpha", "V", "--role", "boss"); code == 0 {
@@ -187,7 +187,7 @@ func TestAgentAddRefusalKeepsPending(t *testing.T) {
 
 func TestHookIsSilentAndFast(t *testing.T) {
 	work := plannedProject(t)
-	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "lead")
+	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "implementer")
 	before := snapshot(t, work)
 	for _, kind := range []string{"subagent-start", "subagent-stop", "post-tool-use"} {
 		inputs := []string{"", fmt.Sprintf(`{"cwd":%q}`, work), "{not json"}
@@ -211,7 +211,7 @@ func TestHookIsSilentAndFast(t *testing.T) {
 
 func TestPostToolUseWritesActivity(t *testing.T) {
 	work := plannedProject(t)
-	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "lead")
+	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "implementer")
 	log, _ := os.ReadFile(filepath.Join(localDir(work), "events.jsonl"))
 	hookRun(t, work, in(work, "L", `"tool_name":"Bash"`, `"tool_input":{"command":"ls -la\nsecond"}`), "post-tool-use")
 	var doc struct {
@@ -246,7 +246,7 @@ func TestHookOutsideRpirProjectWritesNothing(t *testing.T) {
 
 func TestResumeIsANewRound(t *testing.T) {
 	work := plannedProject(t)
-	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "lead")
+	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "implementer")
 	for i := 0; i < 3; i++ {
 		hookRun(t, work, in(work, "L"), "subagent-start")
 		hookRun(t, work, in(work, "L"), "subagent-stop")
@@ -263,7 +263,7 @@ func TestResumeIsANewRound(t *testing.T) {
 
 func TestStopWithoutStartIgnored(t *testing.T) {
 	work := plannedProject(t)
-	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "lead")
+	mustRun(t, work, "agent", "add", change, "alpha", "L", "--role", "implementer")
 	hookRun(t, work, in(work, "L"), "subagent-stop")
 	hookRun(t, work, in(work, "U"), "subagent-stop")
 	if _, err := os.Stat(pendingFile(work)); err == nil {

@@ -1,6 +1,6 @@
 export type Status =
-  | 'waiting' | 'ready' | 'implementing' | 'implemented' | 'verifying' | 'failed'
-  | 'fixing' | 'passed' | 'done' | 'blocked' | 'waiting-on-user'
+  | 'waiting' | 'ready' | 'implementing' | 'implemented' | 'failed'
+  | 'fixing' | 'done' | 'blocked' | 'waiting-on-user'
 
 /** One milestone of the change; dependsOn holds slugs. */
 export type PlanMilestone = { number: number; slug: string; goal: string; dependsOn: string[]; repo?: string }
@@ -14,12 +14,12 @@ export type ChangeState = {
   updatedAt: string
   milestones: Record<string, {
     number: number; goal: string; repo: string; dependsOn: string[]; status: Status
-    leadRounds: number; verifyRounds: number
-    ms: { implementing: number; verifying: number; fixing: number }
+    iterations: number
+    ms: { implementing: number; fixing: number }
     startedAt: string; doneAt: string; blockedReason: string; agents: string[]
   }>
   agents: Record<string, {
-    milestone: string; role: 'lead' | 'verifier'; rounds: number
+    milestone: string; role: 'implementer'; rounds: number
     startedAt: string; stoppedAt: string; outcome: string
   }>
 }
@@ -30,10 +30,8 @@ export type Activity = { agents: Record<string, { tool: string; summary: string;
 export type MilestoneView = {
   status: Status
   implMs: number
-  verifyMs: number
   fixMs: number
-  leadRounds: number
-  verifyRounds: number
+  iterations: number
   wallMs: number | null   // startedAt → doneAt; null until done
   currentTool: string | null
   runningAgentId: string | null

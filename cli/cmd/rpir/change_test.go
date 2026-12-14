@@ -586,3 +586,56 @@ func TestStateRebuildRetriesProjection(t *testing.T) {
 		t.Fatal("rebuild did not project")
 	}
 }
+
+func TestModeSwitch(t *testing.T) {
+	work := plannedRepo(t, planYAML(msSpec{"alpha", "", "a_test.go::TestA"}))
+	mustRun(t, work, "change", "mode", testChange, "handsoff")
+	_, errOut, code := testtool.Run(t, work, "change", "mode", testChange, "fast")
+	if code != 1 || !strings.Contains(errOut, "standard") || !strings.Contains(errOut, "handsoff") {
+		t.Fatalf("fast: exit %d, stderr %q", code, errOut)
+	}
+	mustRun(t, work, "state", "rebuild", testChange)
+	if m := showJSON(t, work).Mode; m != "handsoff" {
+		t.Fatalf("mode %q after rebuild", m)
+	}
+}
+
+func TestBlockedStatus(t *testing.T) {
+	gitSetup(t)
+	const name, slug, other = "2026-12-01-alpha", "alpha", "2026-12-02-beta"
+	work, bare := newRepo(t, true)
+	writeSpec(t, work, name, "planned")
+	writeSpec(t, work, other, "planned")
+	commitAll(t, work, "planned")
+	testtool.Git(t, work, "branch", "rpir/"+slug)
+	mustRun(t, work, "change", "status", name, "implementing")
+	pushed := testtool.Git(t, bare, "rev-parse", "rpir/"+slug)
+	n, err := strconv.Atoi(testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mustRun(t, work, "change", "status", name, "blocked")
+	if got := testtool.Git(t, work, "rev-list", "--count", "rpir/"+slug); got != strconv.Itoa(n+1) {
+		t.Fatalf("want %d commits on rpir/%s, got %s", n+1, slug, got)
+	}
+	for _, f := range strings.Fields(testtool.Git(t, work, "show", "--name-only", "--format=", "rpir/"+slug)) {
+		if !strings.HasPrefix(f, "rpir/changes/"+name+"/") {
+			t.Fatalf("blocked commit touches %s", f)
+		}
+	}
+	if !strings.Contains(testtool.Git(t, work, "show", "rpir/"+slug+":rpir/changes/"+name+"/spec.md"), "status: blocked") {
+		t.Fatal("committed spec is not blocked")
+	}
+	if got := testtool.Git(t, bare, "rev-parse", "rpir/"+slug); got != pushed {
+		t.Fatalf("blocked was pushed: origin %s, was %s", got, pushed)
+	}
+	for _, s := range []string{"implementing", "blocked", "cancelled"} {
+		mustRun(t, work, "change", "status", name, s)
+	}
+
+	_, errOut, code := testtool.Run(t, work, "change", "status", other, "blocked")
+	if code != 1 || !strings.Contains(errOut, "it can move to implementing, cancelled") {
+		t.Fatalf("planned to blocked: exit %d, stderr %q", code, errOut)
+	}
+}

@@ -93,13 +93,13 @@ test('timer runs only while the change is implementing', async ($, on) => {
 test('header click opens the running agent, else the last, else toasts', async ($, on) => {
   const state = stateOf({
     milestones: {
-      a: milestone(1, { status: 'verifying', agents: ['L1', 'V1'] }),
+      a: milestone(1, { status: 'fixing', agents: ['L1', 'V1'] }),
       b: milestone(2, { status: 'implemented', agents: ['L2'] }),
       c: milestone(3),
     },
     agents: {
       L1: agent('a', { startedAt: '2026-12-01T10:00:00Z', stoppedAt: '2026-12-01T10:00:20Z' }),
-      V1: agent('a', { role: 'verifier', startedAt: '2026-12-01T10:00:30Z' }),
+      V1: agent('a', { startedAt: '2026-12-01T10:00:30Z' }),
       L2: agent('b', { startedAt: '2026-12-01T10:00:00Z', stoppedAt: '2026-12-01T10:00:20Z' }),
     },
   })
@@ -116,12 +116,11 @@ test('header click opens the running agent, else the last, else toasts', async (
 test('styleOf colours', () => {
   const BLUE = { color: '#5FAFFF' }
   const expected: Record<Status, { color?: string; dimColor?: boolean }> = {
-    implementing: BLUE, verifying: BLUE, fixing: BLUE, implemented: BLUE,
-    passed: { color: 'success' }, done: { color: 'success' },
+    implementing: BLUE, fixing: BLUE, implemented: BLUE, done: { color: 'success' },
     waiting: { dimColor: true }, ready: {},
     failed: { color: 'warning' }, 'waiting-on-user': { color: 'warning' }, blocked: { color: 'error' },
   }
-  expect(Object.keys(expected)).toHaveLength(11)
+  expect(Object.keys(expected)).toHaveLength(9)
   for (const [status, style] of Object.entries(expected)) expect(styleOf(status as Status)).toEqual(style)
   expect(styleOf(null)).toEqual({})
 })

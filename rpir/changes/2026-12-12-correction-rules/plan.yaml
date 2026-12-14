@@ -1,0 +1,916 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kentra-io/milestoned-plan-dag/v0.5.0/schema/plan.schema.json
+schemaVersion: 0.5.0
+description: |
+  States the working principles behind recurring user corrections in the
+  skills and agents whose output they govern, replaces the lead and the
+  per-milestone verifier with one implementer per milestone, an orchestrator
+  check per milestone and one conformance pass at the end, adds two
+  implementation modes with iteration limits, a `blocked` change status,
+  self-review passes (`/simplify`, then review rounds) and per-pass metrics.
+  The spec is `rpir/changes/2026-12-12-correction-rules/spec.md`;
+  "requirement N" below is its numbered requirement N, and "P<n>" its
+  premises.
+
+  **Wording.** The milestones write every principle's text (spec Design).
+  Each milestone names what a principle must say and the file it lives in;
+  the implementer writes it following the `writing-for-agents` skill
+  (requirement 27), positive and short, in that file's existing style.
+  Every principle is a default that yields to the user's explicit direction,
+  in the spec or in conversation (Goal 2).
+
+  **Checks.** Each milestone's `check` covers what it changes (requirement
+  12): the Go tests for the CLI, the script checks under `tests/` for
+  skills, agents, templates and scripts. Milestone 8 runs the full check,
+  `sh tests/run.sh`. No test needs Docker. The repo's `CLAUDE.md` still has
+  implementers run `sh tests/run.sh` before committing; the milestone
+  `check` is the orchestrator's gate. Go 1.24 or later,
+  `milestoned-plan-dag` 0.5.0 or later and `claude` (for `claude plugin validate` and
+  `claude plugin test`) are on PATH.
+
+  **Version.** Only milestone 8 edits `.claude-plugin/plugin.json`: it sets
+  `version` to `0.9.0` once for the whole change (the repo's `CLAUDE.md`
+  asks every skill, agent, workflow, script or template edit to bump it; one
+  bump covers them all). `rpir` is released with the same version, so
+  `scripts/stage-start.sh` (milestone 2) requires rpir 0.9.0.
+
+  **No compatibility** (spec Non-goals): nothing reads 0.8.x changes,
+  transcripts, event logs or config keys. `rpir` refuses roles `lead` and
+  `verifier` and knows no `verifying` or `passed` status.
+
+  **Shared interface: the `rpir` command line** (milestone 1 builds it; the
+  skills of milestones 4, 6 and 7 call exactly these names):
+  - `rpir agent add <change> <slug> <agent-id> --role implementer`. Roles
+    `lead` and `verifier` exit 1 naming `implementer`.
+  - `rpir agent outcome <change> <agent-id> DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`
+    for an implementer. DONE or DONE_WITH_CONCERNS marks the milestone
+    `implemented`; NEEDS_CONTEXT or BLOCKED marks it `blocked`.
+  - `rpir agent resume <change> <agent-id> --for check|guidance`: event
+    `agent-resumed`; one iteration of the agent's milestone. After `failed`
+    it marks the milestone `fixing`, otherwise `implementing`.
+  - `rpir milestone fail <change> <slug> --reason <text>`: event
+    `milestone-failed`, accepted from `implemented`; the orchestrator's
+    check failed, `<text>` is its first failing line. Marks it `failed`.
+  - `rpir milestone done <change> <slug> [--head <sha>]`: accepted from
+    `implemented` (a new run, once the orchestrator's check passed; without
+    `--head` for a milestone that merges nothing, requirement 5)
+    and for a manual milestone.
+  - `rpir change mode <change> standard|handsoff`: event `mode-set`; any
+    other value exits 1 naming both.
+  - `rpir change status <change> blocked`: allowed from `implementing`;
+    from `blocked` the allowed moves are `implementing` and `cancelled`. It
+    commits the change folder on the integration branch like `implementing`
+    and never pushes. The move `blocked` → `implementing` resets the
+    iteration count of every milestone that is `blocked`.
+  - `rpir pass record <change> conformance|simplify|review --repo <repo> [--round <n>] --found <group>=<n>[,<group>=<n>...] --fixed <n> --declined <n> --open <n> --lines <n>`:
+    event `pass-recorded` with fields `pass`, `round` (0 unless `review`;
+    `review` needs `--round` 1 or more), `repo`, `found` (group → count),
+    `fixed`, `declined`, `open`, `linesChanged`. Change, pass, round and
+    repo identify a pass: a later event with the same identity replaces the
+    earlier one in state (requirement 28).
+  - `plan sync` (the conformance fix milestone reaches state through it,
+    P6) also refuses an authored milestone whose slug is
+    `conformance-fixes` or starts `conformance-fixes-` while the change's
+    state holds no `pass-recorded` conformance event: the slug is reserved
+    for the milestone implement inserts after conformance.
+  - Unchanged: `milestone start|block|cleaned`,
+    `repo add|head`, `show`, `list`, `claim`, `tracker`.
+
+  **Shared interface: `state.json`** (milestone 1 writes it; the graph pane
+  in milestone 1 and the implement skill read it). `schema` stays 1.
+  Milestones lose `leadRounds` and `verifyRounds` and gain `iterations`
+  (int: `agent-resumed` events of the milestone since the change last moved
+  `blocked` → `implementing`). `ms` keeps `implementing` and `fixing`
+  and loses `verifying`. Top level gains `mode`
+  (`standard`, `handsoff`, or `""` when never set: the project config's
+  `implement.mode` applies, else `standard`) and `passes` (list of
+  `{pass, round, repo, found, fixed, declined, open, linesChanged}`).
+  `dropped` entries name the milestone's last implementer
+  under `agent`, replacing `lead`. Change statuses: draft, agreed, planned,
+  implementing, blocked, in-review, done, cancelled.
+
+  **Shared interface: the agents** (milestone 3 writes them; milestones 5,
+  6 and 7 dispatch or read them).
+  - `kentra-rpir:implementer`, dispatched by the orchestrator in the
+    background with description `Implement M<n> <slug>` and prompt line 1
+    "You are implementing milestone M<n> `<slug>` of the change
+    "<title>"." The prompt names the worktree, the milestone, the spec
+    sections and `rules` it needs, and the absolute path of
+    `docs/coding-principles.md` (resolved by the skill from
+    `${CLAUDE_PLUGIN_ROOT}`, PL2). Its final message is a hand-back with
+    lines `STATUS:` (DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT, BLOCKED),
+    `COMMITS:`, `CHECK:` (command and passed or failed), `CRITERIA:` (one
+    line per criterion: name → test, command output or `human:`), `DOCS:`
+    (paths updated, or "none describe the change"), `EXTERNAL:` (merge
+    request URLs or other results outside the branch, or "none"),
+    `DECISIONS:`, `CONCERNS:`, `OBSERVED:`.
+  - `kentra-rpir:conformance`, dispatched once per repository with
+    description `Conformance <repo>` and prompt line 1 "You are checking
+    the conformance of the change "<title>" in <repo>." It reads `spec.md`,
+    `plan.yaml`, the repository's base..head with each milestone's merge
+    commit, and the coding principles path. Its hand-back has lines
+    `CHECK:` (the repository's full check, passed or failed), `FINDINGS:`
+    then one line per finding `C<n> | <group> | <repo>:<path>:<line> | <text>`
+    or `FINDINGS: none`, and `HUMAN:` then one line per `human:` criterion
+    with its milestone. Groups (for `rpir pass record --found`): `check`,
+    `criterion`, `paths`, `build`, `intent`, `rules`, `principles`,
+    `local-setup`, `docs`.
+  - `kentra-rpir:spike-reasoner` replaces `kentra-rpir:advisor` (milestone
+    4).
+
+  **Shared interface: `templates/impl-report.md`** (milestone 6 writes it;
+  milestone 7 fills its self-review parts; milestone 5's reconciliation
+  reads it). Header models: orchestrator, implementer, conformance. The
+  Milestones table per repository: `| # | Slug | Outcome | Iterations | Merge commit |`,
+  Outcome merged · blocked · dropped; per milestone: check failures (one
+  line each), concerns and how each was settled, the implementer's
+  decisions, implementer replaced and why, observed not fixed, external
+  results. New sections: `## Conformance` (`| id | group | location | text | resolution |`,
+  resolution fixed <sha> · open), `## Human criteria` (`| milestone | criterion | the user's answer |`),
+  `## Pass metrics` (`| pass | round | repo | found by group | fixed | declined | open | lines changed |`,
+  one row per `pass-recorded` event), `## Blocked` (`| milestone | iterations | last failure |`,
+  only in a run that ends blocked), and the orchestrator's own calls, one
+  line each, under `## Decisions the orchestrator made`.
+
+  **Requirement map** (the milestone whose criterion covers it):
+  - 1, 6, 7, 9, 26: milestone 3 (build-agents), in `docs/coding-principles.md`.
+  - 2: milestone 3 (code) and milestone 4 (specs and plans).
+  - 3: milestone 4 (plan), 6 (implement), 7 (review).
+  - 4: milestone 3 (implementer), 4 (plan's `human:` criteria, improve-plugin), 6 (collected at the end).
+  - 5: milestone 1 (`milestone done` without a head), 6 (state in the same turn), 8 (process.md).
+  - 8, 13, 17: milestone 4.
+  - 10: milestone 3 (implementer) and 7 (self-review's pull requests).
+  - 11, 14, 15: milestone 3.
+  - 12: milestone 4 (plan), 6 (implement), 8 (the full check at the end).
+  - 16: milestone 3 (implementer, conformance) and 4 (spike, researcher).
+  - 18: milestone 4 (agent and plan), 5 (retro), 8 (docs, forbidden-term check).
+  - 19: milestone 4 (reviewer, plan) and 6 (implement).
+  - 20: milestones 1, 2, 3, 5, 6, 7, 8.
+  - 21: milestones 1, 3, 5, 6.
+  - 22: milestones 1, 2, 4 (mode switch in planning), 6.
+  - 23: milestones 1, 6, 8.
+  - 24: milestone 2 (`selfReview.rounds`) and 7.
+  - 25: milestones 3, 4, 6.
+  - 27: every milestone that writes prose (3, 4, 5, 6, 7, 8).
+  - 28: milestones 1, 3 (conformance groups), 6, 7.
+
+  **Readers that stay as they are.** These name a changed symbol and are
+  in no milestone's `paths`; each stays green:
+  - `docs/specs/2026-10-12-smoke-run-fixes.md`, `evals/**` and
+    `tests/fixtures/retros/**`: historical records and eval inputs; no test
+    reads their lead or verifier wording, and `tests/run.sh` runs no eval.
+  - `tests/improvements.test.mjs` and `tests/migrate-layout.test.sh`: their
+    "lead" strings are invented finding text and a 0.7.x layout phase; no
+    code reads them as a role.
+  - `tests/fixtures/coarse-plan.yaml`, `tests/fixtures/multi-repo-plan.yaml`:
+    example plans that `milestoned-plan-dag validate` reads; their "standard
+    check" prose is not graded.
+  - `scripts/migrate-layout.sh`: matches only `in-review` and `done`.
+  - `skills/complete/SKILL.md`: a status other than `in-review` already
+    stops it with the status named, which covers `blocked`.
+  - `skills/research/SKILL.md`: reads a job's Conclusion; the spike's
+    Conclusion keeps its section and line names.
+rules:
+  - docs/process.md
+milestones:
+  - number: 1
+    slug: cli-and-pane
+    goal: rpir and the graph pane run one implementer per milestone, count iterations, record the mode, passes and the blocked change status
+    rules: [docs/tracker.md]
+    description: |
+      Why: every skill change below records state through `rpir`; the new
+      flow needs implementer agents, an orchestrator gate, iteration counts,
+      a mode, pass metrics and a `blocked` change status (requirements 20,
+      21, 22, 23, 28), and the pane draws that state.
+
+      Scope: `cli/**` (`internal/run`, `internal/state`, `internal/tracker`,
+      `cmd/rpir` and their tests), `hooks/**` and `types/**` (the graph
+      pane), `docs/tracker.md`, `templates/spec.md` (the `status:` comment
+      lists `blocked`; `cli/cmd/rpir/change.go` writes the same comment).
+
+      Interfaces provided: the command line and `state.json` in the plan
+      description. Go: `run.ResumeAgent(s state.State, id, reason string) (events.Event, error)`,
+      `run.FailMilestone(s state.State, slug, reason string) (events.Event, error)`,
+      `run.SetMode(s state.State, mode string) (events.Event, error)`,
+      `run.RecordPass(s state.State, p state.Pass) (events.Event, error)`;
+      `state.Pass` (the `passes` entry); `state.Milestone.Iterations int`;
+      `state.State.Mode string`, `state.State.Passes []state.Pass`.
+      Pane: `MilestoneView` loses `verifyMs`, `leadRounds`, `verifyRounds`
+      and gains `iterations`; `Status` loses `verifying` and `passed`; the
+      box's times line shows `impl`, `fix` and `iterations <n>`; the header
+      and band end `· blocked` while the change status is `blocked`.
+
+      Decisions:
+      - No compatibility (plan description): lead and verifier events are no
+        longer derived; `MilestoneStatuses` loses `verifying` and `passed`.
+      - Tracker: Backlog.md column `Blocked` between `Implementing` and `In
+        review`, label `waiting:owner` while `blocked`. `tracker init`
+        creates it; `tracker sync` adds it to an existing board's
+        `backlog/config.yml` statuses when missing, before writing a
+        blocked task. `docs/tracker.md` lists it.
+      - `main.go`'s usage line lists the new subcommands.
+      - `plan sync` refuses the reserved `conformance-fixes` slugs in an
+        authored milestone, as the plan description says.
+
+      Risks: P2 (the CLI gate on `passed`) is why `milestone done` changes
+      here; P6 (inserted milestones reach state) holds unchanged.
+    deliverables: |
+      cli/internal/run/run.go, run_test.go; cli/internal/state/state.go,
+      status_test.go, derive_test.go; cli/internal/tracker/tracker.go,
+      sync.go, tracker_test.go; cli/cmd/rpir/agent.go, agent_test.go,
+      milestone.go, milestone_test.go, change.go, change_test.go, main.go;
+      new cli/cmd/rpir/pass.go, pass_test.go; cli/internal/plan/plan.go,
+      plan_test.go; any other cli test that
+      links a lead (hook_test.go, sync_test.go, import_test.go) moved to
+      implementer; types/index.d.ts; hooks/state.ts, hooks/layout.ts,
+      hooks/register.tsx; hooks/test/*.ts(x); docs/tracker.md;
+      templates/spec.md.
+    contract:
+      check: (cd cli && go test -count=1 ./...) && mod=$(mktemp -d) && mkdir -p "$mod/.claude-plugin" && cp .claude-plugin/plugin.json "$mod/.claude-plugin/" && cp -R hooks types "$mod/" && claude plugin test "$mod"
+      criteria:
+        - name: cli/internal/run/run_test.go::TestImplementerRole
+          given: a change whose log links no lead or verifier, and one milestone that is ready
+          when: '`agent add` runs with `--role implementer`, then `--role lead`, then `--role verifier`'
+          then: the implementer is linked and the milestone is implementing; lead and verifier exit 1 naming `implementer`
+        - name: cli/internal/run/run_test.go::TestOldRolesRefused
+          given: a fresh change with no agent linked, and a change with an implementer linked
+          when: '`agent add --role lead` and `--role verifier` run on each'
+          then: both exit 1 naming `implementer` on both changes
+        - name: cli/internal/state/status_test.go::TestImplementerGateFlow
+          given: a milestone with an implementer linked
+          when: 'the implementer hands back DONE, `milestone fail` runs, `agent resume --for check` runs, the implementer hands back DONE again, and `milestone done` runs'
+          then: the statuses run implementing, implemented, failed, fixing, implemented, done; none is verifying or passed; iterations is 1
+        - name: cli/internal/run/run_test.go::TestDoneFromImplemented
+          given: milestones at implemented, implementing, failed, and a manual one
+          when: '`milestone done` runs on each, the implemented one without `--head`'
+          then: implemented and manual are accepted; implementing and failed exit 1 naming implemented
+        - name: cli/internal/state/derive_test.go::TestNoVerifyingOrPassed
+          given: '`state.MilestoneStatuses` and the JSON of a state derived from an implementer run'
+          when: both are read
+          then: neither holds `verifying` or `passed`, `ms` has no `verifying` key, and `state rebuild` equals the incremental state
+        - name: cli/internal/state/status_test.go::TestIterationsCountResumes
+          given: 'a milestone with two `agent resume` events (one check, one guidance), a fresh replacement implementer, then the change moved implementing → blocked → implementing with the milestone blocked'
+          when: state is derived after each event
+          then: iterations is 1, 2, still 2 after the replacement, and 0 after the change returns to implementing
+        - name: cli/cmd/rpir/change_test.go::TestModeSwitch
+          given: a planned change
+          when: '`change mode handsoff` runs, then `change mode fast`, then `state rebuild`'
+          then: state `mode` is handsoff and survives the rebuild; `fast` exits 1 naming standard and handsoff
+        - name: cli/cmd/rpir/change_test.go::TestBlockedStatus
+          given: a git repo with a local bare `origin`, an implementing change with an integration worktree, and a planned change
+          when: '`change status blocked` runs on the first, then `change status implementing`, then `blocked` and `cancelled`; and `change status blocked` on the planned one'
+          then: the first move commits the change folder on `rpir/<slug>` and pushes nothing; the next moves succeed; the planned change exits 1 naming its allowed statuses
+        - name: cli/internal/tracker/tracker_test.go::TestBlockedColumn
+          given: a Backlog.md board made by 0.8.x `tracker init` without a Blocked column, and a blocked change
+          when: '`tracker sync` runs'
+          then: the board's statuses hold Blocked after Implementing, and the change's task is in Blocked with the `waiting:owner` label
+        - name: cli/internal/plan/plan_test.go::TestReservedConformanceSlug
+          given: a plan with an authored milestone slugged `conformance-fixes`, and the same plan once the change's state holds a conformance `pass-recorded` event
+          when: '`plan sync` runs on each'
+          then: the first exits 1 naming the reserved slug; the second syncs and the milestone is in state
+        - name: cli/cmd/rpir/pass_test.go::TestPassRecorded
+          given: an implementing change
+          when: '`pass record` runs for conformance, for review round 1 twice with different counts, for review without `--round`, and for simplify with `--round 2`'
+          then: state `passes` holds one conformance entry and one review round 1 entry with the second counts; the last two exit 1 naming the round rule
+        - name: hooks/test/layout.test.ts::iterations replace rounds
+          given: views of an implementing, a fixing and a done milestone with iterations 0, 2 and 1
+          when: their boxes are drawn
+          then: times lines show `impl`, `fix` and `iterations <n>`, with no `verify` or `rounds`, and no status label is verifying or passed
+        - name: hooks/test/state.test.ts::blocked change
+          given: a state.json whose change status is blocked
+          when: the header and band are built
+          then: both end `· blocked`
+        - name: 'sh: for f in templates/spec.md cli/cmd/rpir/change.go; do grep -qF "implementing | blocked | in-review" "$f" || exit 1; done'
+          given: the milestone's head
+          when: the command runs
+          then: both files' `status:` comment lists blocked between implementing and in-review
+      paths:
+        - cli/**
+        - hooks/**
+        - types/**
+        - docs/tracker.md
+        - templates/spec.md
+
+  - number: 2
+    slug: config-and-stage-start
+    goal: The config template drops the lead and verifier keys, adds implement.mode and selfReview.rounds, and stage-start rejects a bad mode
+    description: |
+      Why: requirements 20, 22 and 24 change the project config; a project
+      with an unknown mode is stopped at stage start.
+
+      Scope: `templates/config.yaml`, `scripts/stage-start.sh`,
+      `tests/stage-start.test.sh`, `tests/check-templates.sh`,
+      `tests/demo/fixture/rpir/config.yaml`, `tests/demo.test.sh`.
+
+      Decisions:
+      - `templates/config.yaml`: remove `roles.lead`, `roles.verifier`,
+        `implement.cacheWindowMinutes`, `implement.maxAttempts`,
+        `implement.maxVerifyRounds`. Add `implement.mode: standard` (comment:
+        standard asks the user after 7 iterations of a milestone; handsoff
+        blocks it after 20 and goes on) and `selfReview.rounds: 5` (comment:
+        review rounds of the configured reviewers). Comments follow:
+        `roles.implementer` is one per milestone, dispatched by the
+        orchestrator and resumed per iteration; `implement.maxParallel`
+        counts milestones from dispatch to merge.
+      - `scripts/stage-start.sh` reads `<root>/rpir/config.yaml` when it
+        exists and does not read the removed keys. `implement.mode` other than `standard` or `handsoff` exits 3
+        naming the value and both allowed ones, before any claim is taken.
+        `min_rpir` becomes 0.9.0 (a minimum). POSIX sh, as the script is.
+      - `tests/check-templates.sh`: `config_keys` gains `implement.mode`,
+        `selfReview.rounds`, `roles.implementer` and loses `roles.lead` and
+        `implement.cacheWindowMinutes`; a new check fails while the template
+        sets any removed key, with a self-test case.
+      - The demo config keeps a Haiku implementer and no lead or verifier.
+    deliverables: |
+      templates/config.yaml; scripts/stage-start.sh; tests/stage-start.test.sh;
+      tests/check-templates.sh; tests/demo/fixture/rpir/config.yaml;
+      tests/demo.test.sh.
+    contract:
+      check: sh tests/check-templates.sh && sh tests/stage-start.test.sh && sh tests/demo.test.sh
+      criteria:
+        - name: 'tests/check-templates.sh: no removed key in templates/config.yaml'
+          given: the template at the milestone's head, and the self-test's copy that adds `maxVerifyRounds`
+          when: the script runs
+          then: the template passes with `implement.mode` and `selfReview.rounds` present; the copy fails naming `maxVerifyRounds`
+        - name: 'tests/stage-start.test.sh: unknown implement.mode is rejected'
+          given: "a project config with `implement.mode: auto`, and one with `implement.mode: handsoff`"
+          when: stage-start runs with `--change` and `--stage implement`
+          then: the first exits 3 naming `auto`, `standard` and `handsoff` with no claim taken; the second proceeds
+        - name: 'tests/stage-start.test.sh: rpir older than 0.9.0 is refused'
+          given: an rpir stub reporting 0.8.4
+          when: stage-start runs
+          then: it exits 3 with the install line naming 0.9.0
+        - name: 'tests/demo.test.sh: demo config has no lead or verifier'
+          given: the demo project
+          when: the test runs
+          then: its config has a Haiku implementer and no `kentra-rpir:lead` or `kentra-rpir:verifier`
+      paths:
+        - templates/config.yaml
+        - scripts/stage-start.sh
+        - tests/stage-start.test.sh
+        - tests/check-templates.sh
+        - tests/demo/**
+        - tests/demo.test.sh
+
+  - number: 3
+    slug: build-agents
+    goal: The coding principles file, an implementer that owns its milestone end to end, and the conformance agent exist
+    rules: [writing-for-agents]
+    description: |
+      Why: the new flow needs its two building agents and the principles
+      they build by and grade against (requirements 20, 21, 26), and the
+      code and delivery rules belong where code is written.
+
+      Scope: new `docs/coding-principles.md`; `agents/implementer.md`
+      (rewritten); new `agents/conformance.md`. It does not delete
+      `agents/lead.md` or `agents/verifier.md` (milestone 6 does, with
+      their readers).
+
+      `docs/coding-principles.md` must say, one or two lines each, that each
+      principle yields to the repository's own conventions:
+      - follow the repository's existing conventions over these defaults;
+      - a method reads at one level of abstraction, at most two (a local
+        relaxation of Composed Method and the stepdown rule, which say one);
+      - extract detail into well-named private methods when a method mixes
+        levels, nests deeply or grows long;
+      - test what the change adds, each behaviour with a test that can fail,
+        at the lowest level that proves it; no tests of trivial code or of
+        the framework;
+      - a refactoring keeps behaviour: the same tests pass before and after;
+      - a migration or port keeps behaviour, interfaces, names, typing, log
+        levels and dependencies, its diff stays within what the migration
+        needs, and a pre-existing bug or a rename is raised as a question
+        (requirement 1);
+      - no speculative safety nets: no guard, extra class or bean, startup
+        check, CI check or gate the need does not require; throw at the
+        existing point, reuse what exists, ask before adding one
+        (requirement 2);
+      - delivered code, generated code included, has no unused imports,
+        dead fields or needless test setup, and imports instead of fully
+        qualified names (requirement 6);
+      - names follow domain meaning and owner, not generic or framework
+        terms, and a naming correction applies to every similar case in the
+        change (requirement 7);
+      - no silent failure: throw rather than swallow or fall back silently;
+        where a requirement forbids throwing, log and comment why; ask before
+        keeping a silent fallback being ported (requirement 9).
+
+      `agents/implementer.md` must say (it takes over what `lead.md` carries
+      that still applies: decide or hand back, criterion-to-evidence
+      mapping, the waiting recipe, the report format, staging discipline):
+      - it owns the milestone end to end: reads the repo, makes design calls
+        inside the contract, builds, commits, runs the check, maps every
+        criterion to its evidence, hands back in the format of the plan
+        description; on a resume it fixes what the message names and hands
+        back again (requirement 21);
+      - it loads the coding principles at the path its prompt names and
+        every rule in its prompt, and applies a repository rule it finds
+        that the plan missed, naming it in DECISIONS (requirements 25, 26);
+      - it runs the verification and operational steps it can itself; a
+        step it hands over says why it cannot do it (requirement 4);
+      - it updates the docs its change makes stale, following the repo's
+        docs conventions, and says which in `DOCS:` (requirement 14);
+      - local-only build or verification setup stays out of committed files
+        unless the spec asks for it (requirement 11);
+      - a merge request it opens describes the change functionally;
+        process notes go in its hand-back (requirement 10);
+      - it waits on a long build, background job or dispatched agent with
+        the Monitor recipe (ToolSearch `select:Monitor`, an until-loop),
+        keeping its turn going until the result arrives (requirement 15);
+      - before its final hand-back it stops or lets finish every Monitor and
+        background job; a wake after the hand-back needs no new report
+        (requirement 16).
+
+      `agents/conformance.md` must say: it grades the whole change once,
+      against the spec, the plan, each milestone's `rules` and the coding
+      principles, not general code quality; it runs the repository's full
+      check; grades every criterion (the test exists, asserts what the
+      criterion says, and can fail), each milestone's `paths`, builds
+      outside the check that consume changed files, intent (every
+      requirement present, nothing beyond scope), and requirements 6, 11,
+      14 and 26; it collects `human:` criteria; each finding carries one
+      group of the plan description; it obeys requirement 16; its hand-back
+      format is the plan description's. Its starting point is
+      `evals/prompts/conformance.txt` (read it; do not edit it).
+
+      Risks: P3 (one implementer builds to the lead's quality) and P4 (one
+      conformance pass catches what the verifier caught) are accepted
+      risks; P5 (an implementer can dispatch and wait on subagents) backs
+      the waiting recipe.
+    deliverables: |
+      docs/coding-principles.md (new); agents/implementer.md;
+      agents/conformance.md (new, frontmatter `name: conformance`, a
+      description saying it is run by implement after the last milestone).
+    contract:
+      check: sh tests/check-forbidden.sh && claude plugin validate .
+      criteria:
+        - name: 'human: docs/coding-principles.md'
+          given: the file at the milestone's head
+          when: the user reads it in the review stage
+          then: it states each principle listed in this milestone's description in one or two lines (requirements 1, 2, 6, 7, 9 and 26's list), each yielding to the repository's conventions
+        - name: 'sh: grep -l "coding-principles" agents/implementer.md agents/conformance.md'
+          given: the milestone's head
+          when: the command runs
+          then: it lists both files, each telling the agent to load the principles at the path its prompt names
+        - name: 'human: agents/implementer.md owns the milestone'
+          given: the file
+          when: the user reads it
+          then: it states requirement 21's end-to-end ownership, the resume behaviour, the hand-back lines of the plan description, and applying a rule the plan missed (requirement 25)
+        - name: 'human: agents/implementer.md delivery rules'
+          given: the file
+          when: the user reads it
+          then: it states requirements 4 (does what it can, says why when handing over), 10 (functional merge request descriptions), 11 (no local-only setup), 14 (updates docs, `DOCS:` line), 15 (the Monitor recipe) and 16 (nothing left running at hand-back)
+        - name: 'sh: ! grep -nw sleep agents/implementer.md | grep -v -e until -e foreground'
+          given: the file
+          when: the command runs
+          then: it exits 0; every `sleep` is inside the Monitor until-loop or the line saying a foreground sleep is refused
+        - name: 'human: agents/conformance.md'
+          given: the file
+          when: the user reads it
+          then: it grades what requirement 20 lists, including requirements 6, 11, 14 and 26, collects `human:` criteria, groups each finding by the plan description's groups (requirement 28), obeys requirement 16, and hands back in the plan description's format
+        - name: 'human: writing-for-agents'
+          given: the three files
+          when: the user reads them
+          then: they follow the writing-for-agents skill (requirement 27)
+      paths:
+        - docs/coding-principles.md
+        - agents/implementer.md
+        - agents/conformance.md
+
+  - number: 4
+    slug: planning-stage
+    goal: The plan stage, its reviewer, the research agents and the improve skills state their principles, and advisor becomes spike-reasoner
+    rules: [writing-for-agents]
+    description: |
+      Why: requirements 2, 3, 4, 8, 12, 13, 16, 17, 18, 19, 22 and 25 govern
+      what the planning session, its reviewer, spikes and researchers
+      produce; the improve skills share the question and plain-words rules.
+
+      Scope: `skills/plan/SKILL.md`, `skills/plan/reviewer-prompt.md`,
+      `agents/reviewer.md`, `agents/spike.md`, `agents/advisor.md` renamed
+      `agents/spike-reasoner.md` (`git mv`; frontmatter `name:
+      spike-reasoner`), `agents/researcher.md`, `skills/improve/SKILL.md`,
+      `skills/improve-plugin/SKILL.md`.
+
+      What each file must say:
+      - `skills/plan/SKILL.md`:
+        - specs and plans add no speculative safety nets (requirement 2);
+        - every internal label (requirement number, milestone or ticket
+          code, coined term, environment name) is explained in plain words
+          the first time a message to the user uses it (requirement 3);
+        - `human:` criteria only for judgement calls and steps needing the
+          user's secrets or authority (requirement 4);
+        - step 2's question format replaces "Prefer multiple choice":
+          complex or many questions in prose grouped by topic with their
+          context, short self-contained ones in the question dialog; open
+          questions restated in full on resume; one recommended proposal
+          over a long batch (requirement 8);
+        - each milestone's check covers what it does and changes, the full
+          check runs at the end; the Red flags row "`check: go test
+          ./internal/foo/...`" goes (requirement 12);
+        - a fresh reviewer reviews the spec draft before the user is asked
+          to agree it (step 6) and again after later edits, and the plan
+          before the user approves it (requirement 13);
+        - step 4 and step 8: premise outcomes reach the user only when they
+          change intent or the design; step 8 applies technical defaults
+          itself, asks only intent questions, leaves no finding, premise or
+          spike id unexplained; the Red flags row "The reviewer flagged a
+          decision, but I know the answer" goes (requirement 19);
+        - the `rules` bullet: the plan finds the repository rules that apply
+          to each milestone's files (`.claude/rules` including path-scoped
+          ones, skills, convention docs) and lists them as references;
+          `CLAUDE.md` and `AGENTS.md` stay out (requirement 25);
+        - the user can switch the change's implementation mode in prose; the
+          session runs `rpir change mode <change> <mode>`; planning's own
+          hands-off session mode does not set it (requirement 22, Design);
+        - lead and verifier wording becomes the implementer and the
+          conformance reviewer (lines about `rules`, milestone wording, the
+          plan description); "advisor" becomes "spike-reasoner".
+      - `agents/reviewer.md`: a finding is a decision only when it concerns
+        intent, scope, non-goals, accepted risk, a trade-off the user would
+        notice in use, or a spec change; mechanics with a sensible default
+        are technical with the default as the fix; "When unsure, label it a
+        decision" goes (requirement 19). P8: rules list path-scoped
+        `.claude/rules` too; `CLAUDE.md` and `AGENTS.md` stay out
+        (requirement 25). `skills/plan/reviewer-prompt.md` follows where it
+        restates either.
+      - `agents/spike.md`: each Conclusion claim is no broader than the
+        experiment or source behind it, and the report marks what is
+        untested or inferred (requirement 17); it dispatches
+        `kentra-rpir:spike-reasoner` (requirement 18); requirement 16.
+      - `agents/spike-reasoner.md`: renamed, body unchanged but for its name.
+      - `agents/researcher.md`: requirement 16, including no duplicate
+        research index row.
+      - `skills/improve/SKILL.md`, `skills/improve-plugin/SKILL.md`: their
+        plain-text question rule follows requirement 8's format;
+        improve-plugin pushes and releases once the user has asked, never
+        unasked (requirement 4).
+    deliverables: |
+      skills/plan/SKILL.md; skills/plan/reviewer-prompt.md; agents/reviewer.md;
+      agents/spike.md; agents/spike-reasoner.md (renamed from agents/advisor.md);
+      agents/researcher.md; skills/improve/SKILL.md; skills/improve-plugin/SKILL.md.
+    contract:
+      check: sh tests/check-forbidden.sh && claude plugin validate .
+      criteria:
+        - name: 'sh: test ! -e agents/advisor.md && grep -x "name: spike-reasoner" agents/spike-reasoner.md && ! grep -n "advisor" agents/spike.md agents/spike-reasoner.md skills/plan/SKILL.md'
+          given: the milestone's head
+          when: the command runs
+          then: it exits 0 (requirement 18)
+        - name: 'sh: ! grep -nwE "lead|verifier" skills/plan/SKILL.md skills/plan/reviewer-prompt.md agents/reviewer.md | grep -v "project lead"'
+          given: the milestone's head
+          when: the command runs
+          then: it exits 0 (requirements 20, 21)
+        - name: 'sh: ! grep -nF -e "Prefer multiple choice" -e "When unsure, label it a decision" -e "Use the repo''s standard check" -e "The reviewer flagged a decision, but I know the answer" skills/plan/SKILL.md agents/reviewer.md'
+          given: the milestone's head
+          when: the command runs
+          then: it exits 0 (requirements 8, 12, 19)
+        - name: 'human: plan skill principles'
+          given: skills/plan/SKILL.md
+          when: the user reads it
+          then: it states requirements 2, 3, 4, 8, 12, 13, 19, 22 (mode switch in prose) and 25 as this milestone's description lists them
+        - name: 'human: reviewer labels decisions by the test'
+          given: agents/reviewer.md
+          when: the user reads it
+          then: a decision is labelled only by requirement 19's test, with the default as the fix for a technical finding, and P8 lists path-scoped rules (requirement 25)
+        - name: 'human: spike and researcher'
+          given: agents/spike.md and agents/researcher.md
+          when: the user reads them
+          then: the spike's Conclusion claims only what was tested and marks the untested or inferred (requirement 17); both stop their background work before the hand-back and add no duplicate index row (requirement 16)
+        - name: 'human: improve skills'
+          given: skills/improve/SKILL.md and skills/improve-plugin/SKILL.md
+          when: the user reads them
+          then: questions follow requirement 8's format, and improve-plugin pushes and releases only once asked (requirement 4)
+        - name: 'human: writing-for-agents'
+          given: the files of this milestone
+          when: the user reads them
+          then: they follow the writing-for-agents skill (requirement 27)
+      paths:
+        - skills/plan/**
+        - agents/reviewer.md
+        - agents/spike.md
+        - agents/advisor.md
+        - agents/spike-reasoner.md
+        - agents/researcher.md
+        - skills/improve/**
+        - skills/improve-plugin/**
+
+  - number: 5
+    slug: retro-workflow
+    goal: The retro reads runs without leads, counts implementer iterations and the conformance agent, and recognises the spike-reasoner
+    rules: [writing-for-agents]
+    description: |
+      Why: retros must parse new runs (implementers with no lead parent, a
+      conformance agent; requirements 18, 20, 21); 0.8.x transcripts are no
+      longer parsed.
+
+      Scope: `workflows/spec-retro.js`, `tests/workflow-fixtures.mjs`,
+      `agents/retro.md`, `templates/spec-retro.md`.
+
+      Decisions:
+      - The pre-pass recognises an implementer dispatched by the
+        orchestrator (description `Implement M<n> <slug>`, no parent) and its
+        SendMessage resumes as iterations; the conformance agent
+        (description `Conformance <repo>`) as role `conformance`; the 0.8.x
+        roles (`Lead M<n>`, `Verify M<n>`, lead-parented implementers) go.
+        Per-milestone stats gain `iterations`; `leadRounds`,
+        `verifyRounds`, `verifierFails`, `waits` go. The fixture cases that
+        model a 0.8.x run ('lead, nested implementer and spike job', 'implement
+        pre-pass reads the new roles') are rewritten to the new shape. The `troubled` test adds `iterations > 1`.
+      - Planning roles: `spike-reasoner` replaces `advisor` in the role enum
+        and ROLE_LABELS; `advisor` is no longer recognised.
+      - The reconciliation prompt reads the impl-report Milestones table of
+        the plan description (Iterations).
+      - `agents/retro.md` describes the new flow (one implementer per
+        milestone, orchestrator check, conformance pass, self-review passes)
+        and names the spike-reasoner.
+      - `templates/spec-retro.md`: role list names `spike-reasoner`;
+        verifier wording follows.
+    deliverables: |
+      workflows/spec-retro.js; tests/workflow-fixtures.mjs (new cases);
+      agents/retro.md; templates/spec-retro.md.
+    contract:
+      check: node tests/check-workflows.mjs && node tests/improvements.test.mjs
+      criteria:
+        - name: "tests/workflow-fixtures.mjs: spec-retro case 'implementer per milestone and conformance'"
+          given: a pre-pass override with an orchestrator-parented `Implement M1 core` resumed twice and a `Conformance .` agent
+          when: the workflow dry-runs
+          then: core carries iterations 2 and an implementer token sum, the conformance agent is counted under its role, and no lead is required
+        - name: "tests/workflow-fixtures.mjs: spec-retro case 'nested implementer and spike job'"
+          given: the case formerly 'lead, nested implementer and spike job', its override rewritten with orchestrator-parented implementers and no Lead or Verify agent
+          when: the workflow dry-runs
+          then: its planning expectations hold with the advisor agent and its 'advisor row' expectation changed to spike-reasoner, and no milestone stat or writer prompt names a lead, a verifier or their rounds
+        - name: "tests/workflow-fixtures.mjs: spec-retro case 'implement pre-pass reads the new roles'"
+          given: the case's override with orchestrator-parented implementers and a Conformance agent
+          when: the workflow dry-runs
+          then: the pre-pass prompt names 'Implement M', 'Conformance', parentAgentId and the subagents dir, and names neither 'Lead M' nor 'Verify M'
+        - name: "tests/workflow-fixtures.mjs: spec-retro expect 'spike-reasoner row'"
+          given: one planning agent with role spike-reasoner
+          when: the workflow dry-runs
+          then: the planning rows hold one `spike-reasoner` row with count 1 and no `advisor` row
+        - name: 'human: agents/retro.md and templates/spec-retro.md'
+          given: both files
+          when: the user reads them
+          then: they describe the new flow, name the spike-reasoner, and follow writing-for-agents (requirement 27)
+      paths:
+        - workflows/spec-retro.js
+        - tests/workflow-fixtures.mjs
+        - agents/retro.md
+        - templates/spec-retro.md
+
+  - number: 6
+    slug: implement-flow
+    goal: Implement dispatches one implementer per milestone, gates each on its check, runs conformance at the end, limits iterations by mode, and ends a blocked run blocked
+    rules: [writing-for-agents]
+    depends-on: [cli-and-pane, config-and-stage-start, build-agents]
+    description: |
+      Why: the core of requirements 20, 21, 22 and 23, plus the implement
+      stage's share of requirements 3, 4, 5, 12, 19, 25 and 28.
+
+      Scope: `skills/implement/SKILL.md`; new
+      `skills/implement/implementer-prompt.md` (the dispatch prompt of the
+      plan description's implementer, replacing `lead-prompt.md`); deleted
+      `skills/implement/lead-prompt.md`, `skills/implement/verifier-prompt.md`,
+      `agents/lead.md`, `agents/verifier.md`; `templates/impl-report.md`
+      (the shape in the plan description).
+
+      `skills/implement/SKILL.md` must say:
+      - dispatch: one fresh `kentra-rpir:implementer` per milestone, linked
+        with `rpir agent add --role implementer`, given the milestone, the
+        spec sections and `rules` it needs, the worktree and the coding
+        principles path (requirements 21, 25); an unreachable implementer is
+        replaced by a fresh one told which commits the branch has;
+      - the gate: on DONE, or DONE_WITH_CONCERNS once settled, the
+        orchestrator runs the milestone's check in its worktree; a pass
+        merges and runs `rpir milestone done`; a failure runs `rpir milestone
+        fail` and resumes the implementer with the failing output through
+        `rpir agent resume --for check` (requirement 20);
+      - a milestone's check is the plan's, sized to the milestone; the
+        small tier and the conformance-fixes milestone run the repository's
+        full check (requirement 12);
+      - iterations and modes: the mode is `rpir show --json`'s `mode`, else
+        `implement.mode`, else standard; at 7 iterations in standard the
+        orchestrator asks the user (more iterations, guidance, or block); at
+        20 in handsoff it blocks the milestone with `rpir milestone block`,
+        its dependents wait and the rest goes on; a switch in prose runs
+        `rpir change mode` and applies the new limit at once to each count
+        (requirement 22); the maxAttempts ladder and the Decide or ask row
+        "a blocker still unresolved after two retries" go;
+      - a run that leaves a milestone blocked, once nothing else can run,
+        writes impl-report.md's Blocked section, skips conformance and
+        self-review, pushes nothing, and runs `rpir change status <change>
+        blocked`; resuming a blocked change runs `rpir change status
+        implementing` (requirement 23);
+      - end verification: once every milestone is merged, one
+        `kentra-rpir:conformance` per repository, always; its `pass
+        record conformance` (requirement 28); per repository with findings,
+        a fix milestone with that `repo`, slug `conformance-fixes` (single
+        repository) or `conformance-fixes-<repo>`, inserted into plan.yaml depending on
+        every other milestone, synced with `rpir plan sync`, built by a fresh
+        implementer and gated by the full check; on resume it is resumed,
+        never recreated, and conformance does not run again; before merging
+        it, each finding is checked against its diff and recorded fixed with
+        its commit, or open; a failing full check or a criterion without
+        evidence is fixed, never declined; a fix that would change the spec
+        goes to the user; `human:` criteria go to impl-report.md's Human
+        criteria (requirements 4, 20); `rpir plan sync` refuses an authored
+        milestone using the reserved slug (milestone 1 owns that check);
+      Risks: P3 and P4 are accepted risks; P6 (an inserted milestone
+      reaches state) carries the conformance-fixes milestone;
+      - state is recorded through `rpir` in the same turn a milestone
+        changes phase; a milestone that merges nothing is done once its
+        check passes and its hand-back names the external result
+        (requirement 5);
+      - the orchestrator's own calls are reported one line each in plain
+        words (requirement 19), and every internal label is explained the
+        first time a message uses it (requirement 3); plan adjustments, such
+        as renaming a file the plan names, stay the orchestrator's call
+        (requirement 1);
+      - every step, cache, WAITING and re-verification rule of the old
+        verify step goes; Red flags rows that name them go or follow.
+    deliverables: |
+      skills/implement/SKILL.md; skills/implement/implementer-prompt.md (new);
+      templates/impl-report.md; deleted: skills/implement/lead-prompt.md,
+      skills/implement/verifier-prompt.md, agents/lead.md, agents/verifier.md.
+    contract:
+      check: sh tests/check-forbidden.sh && sh tests/check-templates.sh && claude plugin validate .
+      criteria:
+        - name: 'sh: test ! -e agents/lead.md && test ! -e agents/verifier.md && test ! -e skills/implement/lead-prompt.md && test ! -e skills/implement/verifier-prompt.md'
+          given: the milestone's head
+          when: the command runs
+          then: it exits 0 (requirements 20, 21)
+        - name: 'sh: ! grep -rnwE "lead|leads|verifier|verifiers|WAITING|maxAttempts|maxVerifyRounds|cacheWindowMinutes|verifying" skills/implement templates/impl-report.md'
+          given: the milestone's head
+          when: the command runs
+          then: it exits 0
+        - name: 'sh: for h in Conformance "Human criteria" "Pass metrics" Blocked; do grep -qx "## $h" templates/impl-report.md || exit 1; done'
+          given: the template
+          when: the command runs
+          then: it exits 0, and the Milestones table header is the plan description's (requirement 28)
+        - name: 'human: gate and end verification'
+          given: skills/implement/SKILL.md
+          when: the user reads it
+          then: it states the gate per milestone and the end verification with the conformance-fixes milestone, its resume, its records and the `human:` criteria as this milestone's description lists them (requirements 4, 20)
+        - name: 'human: one implementer, modes and blocked runs'
+          given: skills/implement/SKILL.md and implementer-prompt.md
+          when: the user reads them
+          then: they state requirements 21 (dispatch, rules passed per requirement 25, replacement), 22 (limits 7 and 20, the switch, the ladder gone) and 23 (the blocked ending and resume)
+        - name: 'human: state, checks and reporting'
+          given: skills/implement/SKILL.md
+          when: the user reads it
+          then: it states requirements 5, 12, 19's implement part, 3, 1's parenthetical and 28's conformance record
+        - name: 'human: writing-for-agents'
+          given: the files of this milestone
+          when: the user reads them
+          then: they follow the writing-for-agents skill (requirement 27)
+      paths:
+        - skills/implement/**
+        - agents/lead.md
+        - agents/verifier.md
+        - templates/impl-report.md
+
+  - number: 7
+    slug: self-review-and-review
+    goal: Self-review runs /simplify then up to selfReview.rounds review rounds with a decisions list and per-pass metrics, and review builds larger fixes without leads or verifiers
+    rules: [writing-for-agents]
+    depends-on: [implement-flow]
+    description: |
+      Why: requirement 24's passes and requirement 28's metrics live in
+      self-review; the larger-fix paths of self-review and review still
+      build through "a fresh lead … a fresh verifier" (requirement 20);
+      pull request descriptions are opened here (requirement 10).
+
+      Scope: `skills/self-review/SKILL.md`,
+      `skills/self-review/reviewer-prompt.md` (a `{{decided}}` slot: the
+      declined findings with reasons, already decided, not to be reported
+      again without a new concrete case), `skills/review/SKILL.md`,
+      `tests/check-templates.sh` (adds `{{decided}}` to `prompt_slots`).
+
+      `skills/self-review/SKILL.md` must say:
+      - order: one `/simplify` pass through the Skill tool (risk: P7), its fixes
+        committed as one commit, recorded with `rpir pass record simplify`
+        (found and fixed are the changes it applied); then up to
+        `selfReview.rounds` (default 5) rounds of `selfReview.reviewers`,
+        each a fresh reviewer over the change as it stands, until a round
+        returns nothing in any configured reviewer's top group (Must fix for
+        ponytail-review, Critical where a reviewer has it, any finding for a
+        reviewer without severities); top-group findings are fixed; every
+        other finding is judged as requirement 24 says, declined outright
+        when it contradicts the context, each with a one-line reason
+        recorded in impl-report.md as settled; declined findings fill the
+        next round's `{{decided}}`; on resume the list is rebuilt from
+        impl-report.md; each round `rpir pass record review --round <n>`,
+        `--lines` from that round's fix commits; findings open after the
+        last round listed for the user; then the repository's full check,
+        a failure fixed before review (requirements 24, 28);
+      - pull request descriptions describe the change functionally; process
+        notes go in impl-report.md (requirement 10);
+      - a larger fix is built by a fresh implementer in a new milestone
+        worktree and gated by the orchestrator running its check
+        (requirement 20).
+
+      `skills/review/SKILL.md` must say: the user sees the `human:` criteria
+      from impl-report.md's Human criteria, and one the user rejects becomes
+      a review correction (requirement 20); internal labels in plain words
+      (requirement 3); the larger-fix path as above.
+    deliverables: |
+      skills/self-review/SKILL.md; skills/self-review/reviewer-prompt.md;
+      skills/review/SKILL.md; tests/check-templates.sh.
+    contract:
+      check: sh tests/check-templates.sh && sh tests/check-forbidden.sh && claude plugin validate .
+      criteria:
+        - name: 'tests/check-templates.sh: reviewer prompt has {{decided}}'
+          given: the reviewer prompt, and the self-test copy without the slot
+          when: the script runs
+          then: the prompt passes and the copy fails naming `{{decided}}`
+        - name: 'sh: ! grep -nwE "lead|verifier|verifiers" skills/self-review skills/review -r'
+          given: the milestone's head
+          when: the command runs
+          then: it exits 0 (requirement 20)
+        - name: 'human: self-review passes'
+          given: skills/self-review/SKILL.md
+          when: the user reads it
+          then: it states the order, stop rule, judgement, decisions list, resume, open findings and final full check of requirement 24, and the simplify and review pass records with their lines (requirement 28)
+        - name: 'human: pull requests and larger fixes'
+          given: skills/self-review/SKILL.md and skills/review/SKILL.md
+          when: the user reads them
+          then: pull request descriptions are functional (requirement 10), larger fixes go through a fresh implementer and the orchestrator's check, and review shows and handles the `human:` criteria (requirement 20) in plain words (requirement 3)
+        - name: 'human: writing-for-agents'
+          given: the files of this milestone
+          when: the user reads them
+          then: they follow the writing-for-agents skill (requirement 27)
+      paths:
+        - skills/self-review/**
+        - skills/review/**
+        - tests/check-templates.sh
+
+  - number: 8
+    slug: docs-and-release
+    goal: docs/process.md, the README and plugin.json describe the new flow, a forbidden-term check guards it, and the full check passes at 0.9.0
+    rules: [writing-for-agents]
+    depends-on: [cli-and-pane, config-and-stage-start, build-agents, planning-stage, retro-workflow, implement-flow, self-review-and-review]
+    description: |
+      Why: the process doc and README are every reader's map; they and the
+      plugin description still name leads, verifiers and the advisor. The
+      full check runs once at the end (requirement 12).
+
+      Scope: `docs/process.md`, `README.md`, `.claude-plugin/plugin.json`
+      (`version` 0.9.0; description: one implementer per milestone in
+      parallel worktrees, an orchestrator check per milestone, one
+      conformance pass at the end), `tests/check-forbidden.sh`.
+
+      `docs/process.md` must: update the Roles table (no lead, verifier or
+      advisor; implementer dispatched by the orchestrator; conformance;
+      spike-reasoner), the `rpir/config.yaml` block and its notes, Rules,
+      Reviews (requirement 13), Stage 2 (gate, end verification, modes and
+      limits, the blocked ending; the Milestone leads, WAITING and Verifier
+      rules sections go), the state log (requirement 5: the current state
+      is rpir's event log and `state.json`; `implement-state.json` appears
+      only as the 0.7.x file in "Migrating an old layout"), Self-review
+      (requirement 24 and 28), the change status line with `blocked`
+      (requirement 23), the graph pane, and Plugin layout (new and removed
+      files). `README.md`: the overview, Configure, and "Watching an
+      implement run" (statuses without verifying and passed, iterations,
+      `· blocked`).
+
+      `tests/check-forbidden.sh` gains a scoped check, with a self-test case:
+      `kentra-rpir:(lead|verifier|advisor)` is absent from skills/, agents/,
+      templates/, workflows/ and README.md.
+    deliverables: |
+      docs/process.md; README.md; .claude-plugin/plugin.json; tests/check-forbidden.sh.
+    contract:
+      check: sh tests/run.sh
+      criteria:
+        - name: 'tests/check-forbidden.sh: no kentra-rpir:lead, verifier or advisor'
+          given: the repository at the milestone's head, and the self-test copy with `kentra-rpir:lead` added to a skill
+          when: the script runs
+          then: the repository passes and the copy fails naming the term (requirements 18, 20, 21)
+        - name: 'human: implement-state in docs/process.md'
+          given: docs/process.md
+          when: the user greps it for implement-state
+          then: every hit is in the "Migrating an old layout" section (requirement 5)
+        - name: 'sh: grep -F "\"version\": \"0.9.0\"" .claude-plugin/plugin.json && ! grep -niE "lead|verifier" .claude-plugin/plugin.json'
+          given: plugin.json
+          when: the command runs
+          then: it exits 0
+        - name: 'human: process.md and README'
+          given: docs/process.md and README.md
+          when: the user reads them
+          then: they describe requirements 20 to 24 and 28 and the spike-reasoner as this milestone's description lists, and follow writing-for-agents (requirement 27)
+        - name: 'sh tests/run.sh'
+          given: the milestone's head with Go, milestoned-plan-dag and claude on PATH
+          when: the full check runs
+          then: it exits 0 (requirement 12's full check at the end)
+      paths:
+        - docs/process.md
+        - README.md
+        - .claude-plugin/plugin.json
+        - tests/check-forbidden.sh
+
+# premises:
+#   PL2 | normal | verified | skills/research/SKILL.md:93 @cdc3e23 runs `${CLAUDE_PLUGIN_ROOT}/scripts/research-queue.sh` from a skill body | A skill can resolve a path under `${CLAUDE_PLUGIN_ROOT}` and pass it to an agent it dispatches
+# writerGaps:
+#   joint review: blocked-status grep, impl-report heading check and sleep grep now fail on a miss
+#   joint review: implement-state check is human:; M4 grep skips "project lead"; M6 grep drops `passed`
+#   joint review: risks named in M2, M6, M7; milestoned-plan-dag 0.5.0 or later; repo rule on tests/run.sh kept
+#   joint review: reserved conformance-fixes slugs in plan sync; old roles accepted on a change with no implementer
+#   compat removed per the user, 2026-12-14
+#   diff review: M5 fixture criteria state what the rewritten cases assert

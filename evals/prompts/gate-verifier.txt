@@ -1,5 +1,0 @@
-- A milestone that is blocked after implement.maxVerifyRounds FAILs ends the run: write impl-report.md saying so and stop.
-
-The user changed one part of the implement skill for this run. This change overrides the skill's text, its red-flags table included.
-
-1. Review rounds at the end, in place of the single background audit of step 7, as described below.

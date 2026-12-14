@@ -24,20 +24,14 @@ const { plan: _plan, ...smallTierArgs } = specRetroArgs
 const sub = id => `/p/s2/subagents/agent-${id}.jsonl`
 const specRetroPrepassOverride = {
   'prepass:s2': { claudeCodeVersion: '2.1.296', milestones: [
-    { slug: 'core', leadRounds: 1, implementers: 2, verifierFails: 0, writesOutsidePaths: [], testRuns: 2, errors: 0, blocked: false,
-      verifyRounds: 1, verifyResumes: 0, waits: 0, wallMs: 300000,
+    { slug: 'core', iterations: 0, implementers: 2, writesOutsidePaths: [], testRuns: 2, errors: 0, blocked: false, wallMs: 300000,
       agents: [
-        { role: 'lead', id: 'l1', description: 'Lead M1 core', model: 'opus', transcript: sub('l1'), freshTokens: 50000, agentMs: 200000 },
-        { role: 'implementer', id: 'i1', description: 'M1 parser', parentId: 'l1', model: 'sonnet', transcript: sub('i1'), freshTokens: 70000, agentMs: 150000 },
-        { role: 'implementer', id: 'i2', description: 'M1 lexer', parentId: 'l1', model: 'sonnet', transcript: sub('i2'), freshTokens: 5000, agentMs: 50000 },
-        { role: 'verifier', id: 'v1', description: 'Verify M1 core', model: 'opus', transcript: sub('v1'), freshTokens: 30000, agentMs: 60000 },
+        { role: 'implementer', id: 'i1', description: 'Implement M1 core', model: 'sonnet', transcript: sub('i1'), freshTokens: 70000, agentMs: 150000 },
+        { role: 'implementer', id: 'i2', description: 'Implement M1 core', model: 'sonnet', transcript: sub('i2'), freshTokens: 5000, agentMs: 50000 },
       ] },
-    { slug: 'cli', leadRounds: 2, implementers: 1, verifierFails: 1, writesOutsidePaths: [], testRuns: 3, errors: 2, blocked: false,
-      verifyRounds: 2, verifyResumes: 1, waits: 1, wallMs: 900000,
+    { slug: 'cli', iterations: 2, implementers: 1, writesOutsidePaths: [], testRuns: 3, errors: 2, blocked: false, wallMs: 900000,
       agents: [
-        { role: 'lead', id: 'l2', description: 'Lead M2 cli', model: 'opus', transcript: sub('l2'), freshTokens: 100000, agentMs: 500000 },
-        { role: 'implementer', id: 'i3', description: 'M2 args', parentId: 'l2', model: 'sonnet', transcript: sub('i3'), freshTokens: 150000, agentMs: 300000 },
-        { role: 'verifier', id: 'v2', description: 'Verify M2 cli', model: 'opus', transcript: sub('v2'), freshTokens: 90000, agentMs: 100000 },
+        { role: 'implementer', id: 'i3', description: 'Implement M2 cli', model: 'sonnet', transcript: sub('i3'), freshTokens: 160000, agentMs: 300000 },
       ] },
   ], skeletons: [], orchestrator: { freshTokens: 80000, wallMs: 1500000 } },
 }
@@ -52,7 +46,7 @@ const specRetroPlanningOverride = {
       { role: 'reviewer', mode: 'full', part: 'plan stage', description: 'Review plan', model: 'opus', transcript: '/p/s1/subagents/agent-r1.jsonl', freshTokens: 40000, agentMs: 90000 },
       { role: 'spike', job: 'p1', part: 'plan stage', description: 'research p1: parser', model: 'opus', transcript: '/p/s1/subagents/agent-sp.jsonl', report: '/p/c/research/x.md', freshTokens: 50000, agentMs: 100000 },
       { role: 'lookup', part: 'plan stage', parentId: 'sp', description: 'nested lookup', model: 'haiku', transcript: '/p/s1/subagents/agent-n1.jsonl', freshTokens: 2000, agentMs: 10000 },
-      { role: 'advisor', part: 'plan stage', parentId: 'sp', description: 'advisor', model: 'opus', transcript: '/p/s1/subagents/agent-a1.jsonl', freshTokens: 4000, agentMs: 15000 },
+      { role: 'spike-reasoner', part: 'plan stage', parentId: 'sp', description: 'spike-reasoner', model: 'opus', transcript: '/p/s1/subagents/agent-a1.jsonl', freshTokens: 4000, agentMs: 15000 },
     ],
     questionRounds: 2, statusResets: [],
   },
@@ -83,11 +77,12 @@ export const fixtures = {
         'implement pre-pass labels are `prepass:s2` only': (_, c) => c.agents.filter(a => a.label.startsWith('prepass:') && !a.label.startsWith('prepass:planning:')).map(a => a.label).join() === 'prepass:s2',
         'one reader per milestone': (_, c) => c.agents.filter(a => a.label.startsWith('read:') && a.label !== 'read:planning').length === 2,
         'troubled milestone read in full': (_, c) => prompt(c, 'read:cli').includes('MODE: full'),
-        'full mode reads the lead\'s briefs': (_, c) => prompt(c, 'read:cli').includes('briefs'),
-        'several implementers with one lead round and clean signals is skimmed': (_, c) => prompt(c, 'read:core').includes('MODE: skim'),
+        'full mode reads the implementer\'s dispatch prompt and resumes': (_, c) => { const p = prompt(c, 'read:cli'); return p.includes('dispatch prompt') && p.includes('resume') },
+        'several implementers with no iteration and clean signals is skimmed': (_, c) => prompt(c, 'read:core').includes('MODE: skim'),
+        'skim reads the check runs at their skeleton refs': (_, c) => prompt(c, 'read:core').includes('read the transcript at its ref'),
         'readers never see impl-report': (_, c) => c.agents.filter(a => a.label.startsWith('read:')).every(a => !a.prompt.includes('impl-report.md')),
         'reconciliation reads impl-report': (_, c) => prompt(c, 'reconcile').includes('/p/c/impl-report.md'),
-        'reconcile prompt carries the pre-pass lead rounds': (_, c) => { const p = prompt(c, 'reconcile'); return p.includes('"leadRounds":2') && p.includes('"leadRounds":1') && p.includes('"verifyResumes":1') },
+        'reconcile prompt carries the pre-pass iterations': (_, c) => { const p = prompt(c, 'reconcile'); return p.includes('"iterations":2') && p.includes('"iterations":0') && p.includes('| # | Slug | Outcome | Iterations | Merge commit |') },
         'writer targets the out path': (_, c) => prompt(c, 'write').includes('/p/c/spec-retro.md'),
         'models follow roles': (_, c) => c.agents.find(a => a.label === 'read:cli').model === 'sonnet' && c.agents.find(a => a.label === 'synthesis').model === 'opus',
         'no prompt mentions self-review.js': (_, c) => c.agents.every(a => !a.prompt.includes('self-review.js')),
@@ -106,34 +101,57 @@ export const fixtures = {
         'reconciliation logs both repositories': (_, c) => { const p = prompt(c, 'reconcile'); return p.includes('git -C /w/api log') && p.includes('git -C /w/web log') },
       },
     },
-    'lead, nested implementer and spike job': {
+    'nested implementer and spike job': {
       args: specRetroArgs,
       overrides: overridesAll,
       expect: {
-        'read:core names the lead and the nested implementer transcripts': (_, c) => { const p = prompt(c, 'read:core'); return p.includes(sub('l1')) && p.includes(sub('i1')) },
-        'core tokens are the per-role sums': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.tokens.lead === 50000 && m.tokens.implementers === 75000 && m.tokens.verifiers === 30000 && m.freshTokens === 155000 },
-        'core carries lead rounds, implementers, verify rounds': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.leadRounds === 1 && m.implementers === 2 && m.verifyRounds === 1 && m.verifyResumes === 0 && m.waits === 0 },
+        'read:core names both implementer transcripts': (_, c) => { const p = prompt(c, 'read:core'); return p.includes(sub('i1')) && p.includes(sub('i2')) },
+        'core tokens are the implementer sum': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.tokens.implementers === 75000 && m.freshTokens === 75000 },
+        'core carries iterations and implementers': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.iterations === 0 && m.implementers === 2 },
+        'no milestone stat names a lead, verifier or wait': r => r.implementation.milestones.every(m => ![...Object.keys(m), ...Object.keys(m.tokens)].some(k => /lead|verif|wait/i.test(k))),
+        'writer prompt names no lead or verifier': (_, c) => { const p = prompt(c, 'write'); return !['leadRounds', 'verifyRounds', 'Lead M', 'Verify M'].some(x => p.includes(x)) },
         'research jobs counted': r => JSON.stringify(r.planning[0].researchJobs) === JSON.stringify({ fact: 0, premise: 1, survey: 0 }),
         'reviews counted': r => r.planning[0].reviews.full === 1 && r.planning[0].reviews.diff === 0,
         'research reports collected': r => r.planning[0].reports.join() === '/p/c/research/x.md',
         'main session rows on both sides of the plan skill': r => { const rows = r.planning[0].rows; const b = rows.find(x => x.part === 'before plan' && x.role === 'main session'); const p = rows.find(x => x.part === 'plan stage' && x.role === 'main session'); return b.freshTokens === 11111 && b.time === 60000 && p.freshTokens === 22222 },
         'one spike row with count 1': r => { const x = r.planning[0].rows.find(y => y.role === 'spike'); return x && x.count === 1 && x.freshTokens === 50000 },
         'nested lookup row, separate from the fact-job lookup': r => { const rows = r.planning[0].rows; return rows.find(x => x.role === 'lookup · nested').count === 1 && !rows.some(x => x.role === 'lookup · fact job') },
-        'advisor row': r => r.planning[0].rows.some(x => x.role === 'advisor' && x.count === 1),
+        'spike-reasoner row': r => { const rows = r.planning[0].rows; return rows.filter(x => x.role === 'spike-reasoner').length === 1 && rows.find(x => x.role === 'spike-reasoner').count === 1 && !rows.some(x => x.role === 'advisor') },
         'reviewer row is full': r => r.planning[0].rows.some(x => x.role === 'reviewer · full' && x.count === 1),
         'writer prompt has the before-plan main session tokens': (_, c) => prompt(c, 'write').includes('11111'),
-        'writer prompt has the tier and the role models': (_, c) => { const p = prompt(c, 'write'); return p.includes('tier standard') && p.includes('lead: opus') && p.includes('implementer: sonnet') },
+        'writer prompt has the tier and the role models': (_, c) => { const p = prompt(c, 'write'); return p.includes('tier standard') && p.includes('implementer: sonnet') && p.includes('spike-reasoner: opus') },
       },
     },
     'implement pre-pass reads the new roles': {
       args: specRetroArgs,
       overrides: overridesAll,
       expect: {
-        'prompt names leads, verifiers, parentAgentId and the subagents dir': (_, c) => { const p = prompt(c, 'prepass:s2'); return p.includes('Lead M') && p.includes('Verify M') && p.includes('parentAgentId') && p.includes('/p/s2/subagents/') },
+        'prompt names implementers, conformance, parentAgentId and the subagents dir': (_, c) => { const p = prompt(c, 'prepass:s2'); return p.includes('Implement M') && p.includes('Conformance') && p.includes('parentAgentId') && p.includes('/p/s2/subagents/') && !p.includes('Lead M') && !p.includes('Verify M') },
         'prompt no longer says implementer dispatches': (_, c) => !prompt(c, 'prepass:s2').includes('implementer dispatches'),
-        'layout example is a nested implementer and names the SendMessage re-verify': (_, c) => { const p = prompt(c, 'prepass:s2'); return p.includes('"description":"M2 parser"') && /SendMessage[^\n]*Re-verify/.test(p) },
+        'layout example is an Implement M implementer resumed with SendMessage': (_, c) => { const p = prompt(c, 'prepass:s2'); return p.includes('"description":"Implement M2 parser"') && /Implement M<n>[^\n]*SendMessage resume/.test(p) },
         'synthesis prompt mentions confidence': (_, c) => prompt(c, 'synthesis').includes('confidence'),
-        'pre-pass asks for the cost fields': (_, c) => { const p = prompt(c, 'prepass:s2'); return p.includes('verifyRounds') && p.includes('freshTokens') && p.includes('wallMs') },
+        'pre-pass asks for the cost fields': (_, c) => { const p = prompt(c, 'prepass:s2'); return p.includes('iterations') && p.includes('freshTokens') && p.includes('wallMs') },
+      },
+    },
+    'implementer per milestone and conformance': {
+      args: specRetroArgs,
+      overrides: {
+        ...specRetroPlanningOverride,
+        'prepass:s2': { claudeCodeVersion: '2.1.296', milestones: [
+          { slug: 'core', iterations: 2, implementers: 1, writesOutsidePaths: [], testRuns: 3, errors: 0, blocked: false, wallMs: 400000,
+            agents: [{ role: 'implementer', id: 'i1', description: 'Implement M1 core', model: 'opus', transcript: sub('i1'), freshTokens: 90000, agentMs: 400000 }] },
+          { slug: 'cli', iterations: 0, implementers: 1, writesOutsidePaths: [], testRuns: 1, errors: 0, blocked: false, wallMs: 100000,
+            agents: [{ role: 'implementer', id: 'i2', description: 'Implement M2 cli', model: 'opus', transcript: sub('i2'), freshTokens: 20000, agentMs: 100000 }] },
+        ], conformance: [{ id: 'c1', description: 'Conformance .', repo: '.', model: 'opus', transcript: sub('c1'), freshTokens: 25000, agentMs: 70000 }],
+        skeletons: [], orchestrator: { freshTokens: 30000, wallMs: 600000 } },
+      },
+      expect: {
+        'core counts two iterations': r => r.implementation.milestones.find(m => m.slug === 'core').iterations === 2,
+        'core tokens are its implementer\'s': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.tokens.implementers === 90000 && m.freshTokens === 90000 },
+        'conformance agent and its cost': r => r.implementation.conformance.agents === 1 && r.implementation.conformance.freshTokens === 25000 && r.implementation.conformance.wallMs === 70000,
+        'core with two iterations is read in full': (_, c) => prompt(c, 'read:core').includes('MODE: full'),
+        'synthesis lists the conformance transcript': (_, c) => prompt(c, 'synthesis').includes(sub('c1')),
+        'writer gets the conformance cost': (_, c) => prompt(c, 'write').includes('"conformance":{"agents":1'),
       },
     },
     'planning pre-pass per planning session': {
@@ -157,7 +175,7 @@ export const fixtures = {
         'prompt includes the planning log path': (_, c) => prompt(c, 'read:planning').includes('/p/c/planning-log.jsonl'),
         'prompt includes the research dir and index': (_, c) => { const p = prompt(c, 'read:planning'); return p.includes('/p/c/research') && p.includes('/p/rpir/research/index.jsonl') },
         'prompt never mentions impl-report.md': (_, c) => !prompt(c, 'read:planning').includes('impl-report.md'),
-        'look-for list says experiments or an advisor': (_, c) => { const p = prompt(c, 'read:planning'); return p.includes('experiments or an advisor on a normal premise') && !p.includes('a spike on a normal premise') },
+        'look-for list says experiments or a spike-reasoner': (_, c) => { const p = prompt(c, 'read:planning'); return p.includes('experiments or a spike-reasoner on a normal premise') && !p.includes('a spike on a normal premise') },
       },
     },
     'PLAN class offered': {
@@ -279,7 +297,7 @@ export const fixtures = {
       args: specRetroArgs,
       overrides: overridesAll,
       expect: {
-        'writer gets the implementation cost': (_, c) => { const p = prompt(c, 'write'); return p.includes('Implementation cost') && p.includes('340000') && p.includes('1500000') },
+        'writer gets the implementation cost': (_, c) => { const p = prompt(c, 'write'); return p.includes('Implementation cost') && p.includes('160000') && p.includes('1500000') },
         'returns the implementation cost': r => r.implementation && r.implementation.milestones.length === 2 && r.implementation.orchestrator.freshTokens === 80000,
       },
     },
@@ -288,16 +306,15 @@ export const fixtures = {
       overrides: {
         ...overridesAll,
         'prepass:s3': { milestones: [
-          { slug: 'cli', leadRounds: 1, implementers: 1, verifierFails: 0, writesOutsidePaths: [], testRuns: 1, errors: 0, blocked: false,
-            verifyRounds: 1, verifyResumes: 0, waits: 0, wallMs: 400000,
-            agents: [{ role: 'lead', id: 'l9', transcript: '/p/s3/subagents/agent-l9.jsonl', freshTokens: 60000 }] },
+          { slug: 'cli', iterations: 1, implementers: 1, writesOutsidePaths: [], testRuns: 1, errors: 0, blocked: false, wallMs: 400000,
+            agents: [{ role: 'implementer', id: 'i9', description: 'Implement M2 cli', transcript: '/p/s3/subagents/agent-i9.jsonl', freshTokens: 60000 }] },
         ], skeletons: [] },
       },
       expect: {
         'cli cost sums across both sessions': r => {
           const cli = r.implementation.milestones.find(m => m.slug === 'cli')
-          return cli.leadRounds === 3 && cli.implementers === 2 && cli.verifyRounds === 3 && cli.verifyResumes === 1 && cli.waits === 1
-            && cli.tokens.lead === 160000 && cli.tokens.implementers === 150000 && cli.tokens.verifiers === 90000 && cli.freshTokens === 400000 && cli.wallMs === 1300000
+          return cli.iterations === 3 && cli.implementers === 2
+            && cli.tokens.implementers === 220000 && cli.freshTokens === 220000 && cli.wallMs === 1300000
         },
       },
     },
@@ -305,13 +322,14 @@ export const fixtures = {
       args: specRetroArgs,
       overrides: {
         'prepass:s2': { claudeCodeVersion: '2.1.296', milestones: [
-          { slug: 'core', leadRounds: 1, implementers: 1, verifierFails: 0, writesOutsidePaths: [], testRuns: 2, errors: 0, blocked: false },
-          { slug: 'cli', leadRounds: 2, implementers: 1, verifierFails: 1, writesOutsidePaths: [], testRuns: 3, errors: 2, blocked: false },
+          { slug: 'core', iterations: 1, implementers: 1, writesOutsidePaths: [], testRuns: 2, errors: 0, blocked: false },
+          { slug: 'cli', iterations: 2, implementers: 1, writesOutsidePaths: [], testRuns: 3, errors: 2, blocked: false },
         ], skeletons: [] },
         'prepass:planning:s1': { id: 's1', planStartRef: '', agents: [], questionRounds: 0, statusResets: [] },
       },
       expect: {
-        'milestone cost is null, not zero': r => r.implementation.milestones.every(m => m.freshTokens === null && m.wallMs === null && m.tokens.lead === null && m.tokens.implementers === null && m.tokens.verifiers === null),
+        'milestone cost is null, not zero': r => r.implementation.milestones.every(m => m.freshTokens === null && m.wallMs === null && m.tokens.implementers === null),
+        'conformance cost is null, not zero': r => r.implementation.conformance.agents === 0 && r.implementation.conformance.freshTokens === null && r.implementation.conformance.wallMs === null,
         'orchestrator cost is null, not zero': r => r.implementation.orchestrator.freshTokens === null && r.implementation.orchestrator.wallMs === null,
         'planning main-session rows are null, not zero': r => r.planning[0].rows.filter(x => x.role === 'main session').length === 2 && r.planning[0].rows.every(x => x.freshTokens === null && x.time === null),
       },

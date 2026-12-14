@@ -3,16 +3,18 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import type { Status } from '../../types'
-import { formatDuration as fd, STATUS_LABEL, STATUS_MARK } from '../layout'
-import { candidateRoots, parseActivity, parseState, pickAcross, pickChange, viewsOf } from '../state'
-import { agent, milestone, MAIN_TURN, PANE_PROPS, RUN_GRAPH, setupKit, START, stateFiles, stateOf } from './fixtures'
+import { bandLine, formatDuration as fd, headerLine, STATUS_LABEL, STATUS_MARK } from '../layout'
+import {
+  candidateRoots, countByStatus, milestonesOf, parseActivity, parseState, pickAcross, pickChange, runClock, viewsOf,
+} from '../state'
+import { agent, chain, milestone, MAIN_TURN, PANE_PROPS, RUN_GRAPH, setupKit, START, stateFiles, stateOf } from './fixtures'
 
 const PLUGIN = 'kentra-rpir'
 const PANE = 'rpir-graph'
 const SURFACES = ['terminal', 'desktop'] as const
 const STATUSES: Status[] = [
-  'waiting', 'ready', 'implementing', 'implemented', 'verifying', 'failed',
-  'fixing', 'passed', 'done', 'blocked', 'waiting-on-user',
+  'waiting', 'ready', 'implementing', 'implemented', 'failed',
+  'fixing', 'done', 'blocked', 'waiting-on-user',
 ]
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const mount = ($: Engine, surface: string) =>
@@ -21,20 +23,20 @@ const mount = ($: Engine, surface: string) =>
 
 test('draws every status from state.json', async ($, on) => {
   const milestones: ReturnType<typeof stateOf>['milestones'] = {}
-  const expected: Array<{ status: Status; times: string }> = []
+  const expected: Array<{ status: Status; times: string | null }> = []
   STATUSES.forEach((status, i) => {
-    const ms = { implementing: (i + 1) * 61_000, verifying: (i + 1) * 7_000, fixing: (i + 1) * 3_000 }
-    const leadRounds = (i % 3) + 1
-    const verifyRounds = i + 1
+    const started = !['waiting', 'ready', 'waiting-on-user'].includes(status)
+    const ms = started ? { implementing: (i + 1) * 61_000, fixing: (i + 1) * 3_000 } : { implementing: 0, fixing: 0 }
+    const iterations = started ? (i % 3) + 1 : 0
     const done = status === 'done'
     milestones[`s${i}`] = milestone(i + 1, {
-      status, ms, leadRounds, verifyRounds,
+      status, ms, iterations,
       ...(done ? { startedAt: '2026-12-01T09:00:00Z', doneAt: '2026-12-01T10:00:00Z' } : {}),
     })
     expected.push({
       status,
-      times: `impl ${fd(ms.implementing)} · verify ${fd(ms.verifying)} · fix ${fd(ms.fixing)} · rounds ${leadRounds}/${verifyRounds}` +
-        (done ? ` · wall ${fd(3_600_000)}` : ''),
+      times: started ? `impl ${fd(ms.implementing)} · fix ${fd(ms.fixing)} · iterations ${iterations}` +
+        (done ? ` · wall ${fd(3_600_000)}` : '') : null,
     })
   })
   setupKit(on, stateFiles(stateOf({ milestones })))
@@ -42,7 +44,7 @@ test('draws every status from state.json', async ($, on) => {
     const ui = await mount($, surface)
     for (const { status, times } of expected) {
       expect(await ui.find({ type: 'Text', text: new RegExp(`│ ${esc(STATUS_MARK[status])} ${esc(STATUS_LABEL[status])}`) })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: new RegExp(esc(times)) })).toBeDefined()
+      if (times !== null) expect(await ui.find({ type: 'Text', text: new RegExp(esc(times)) })).toBeDefined()
     }
     await ui.unmount()
   }
@@ -50,7 +52,7 @@ test('draws every status from state.json', async ($, on) => {
 
 test('running agent shows its last tool', async ($, on) => {
   const state = stateOf({
-    milestones: { a: milestone(1, { status: 'implementing', leadRounds: 1, agents: ['L1'] }) },
+    milestones: { a: milestone(1, { status: 'implementing', agents: ['L1'] }) },
     agents: { L1: agent('a', { startedAt: '2026-12-01T10:00:00Z' }) },
   })
   setupKit(on, stateFiles(state, { agents: { L1: { tool: 'Bash', summary: 'go test ./...', at: '2026-12-01T10:00:05Z' } } }))
@@ -63,7 +65,7 @@ test('running agent shows its last tool', async ($, on) => {
 
 test('no transcript reads', async ($, on) => {
   const state = stateOf({
-    milestones: { a: milestone(1, { status: 'implementing', leadRounds: 1, agents: ['L1'] }) },
+    milestones: { a: milestone(1, { status: 'implementing', agents: ['L1'] }) },
     agents: { L1: agent('a', { startedAt: '2026-12-01T10:00:00Z' }) },
   })
   const kit = setupKit(on, stateFiles(state))
@@ -110,7 +112,7 @@ test('pickAcross: an implementing change in a later root beats an earlier root w
 
 test('viewsOf: a running agent adds its open phase; a stopped one does not', () => {
   const now = Date.parse('2026-12-01T10:01:00Z')
-  const ms = { implementing: 5_000, verifying: 0, fixing: 0 }
+  const ms = { implementing: 5_000, fixing: 0 }
   const base = stateOf({
     milestones: { a: milestone(1, { status: 'implementing', ms, agents: ['L1'] }) },
     agents: { L1: agent('a', { startedAt: '2026-12-01T10:00:00Z' }) },
@@ -148,3 +150,13 @@ test('candidateRoots: each hint path and its parents, then the root, then the ch
   expect(roots.slice(-2)).toEqual(['/r', '/r/c'])
 })
 
+
+test('blocked change', () => {
+  const state = parseState(JSON.stringify({ ...chain(['done', 'blocked', 'waiting']), status: 'blocked' }))!
+  const now = Date.parse('2026-12-01T10:00:10Z')
+  const views = viewsOf(state, { agents: {} }, now)
+  for (const w of [80, 30]) {
+    expect(headerLine(state.title, countByStatus(views), runClock(state, now), w, state.status).endsWith('· blocked')).toBe(true)
+    expect(bandLine(milestonesOf(state), views, w, state.status).endsWith('· blocked')).toBe(true)
+  }
+})

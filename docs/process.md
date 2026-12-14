@@ -56,9 +56,9 @@ and names `scripts/migrate-layout.sh`; see [The change folder](#the-change-folde
 
    | Judgement | Made by | Checked by |
    |---|---|---|
-   | Spec and plan | the user decides; the main session drafts | one fresh reviewer of spec and plan together, then a diff review per edit of substance |
-   | A critical premise | the session, by a citation; else the spike that settles it | the reviewer, who opens the cited place; for a spike, the advisor, which re-runs only the decisive experiment |
-   | A milestone | its lead | a fresh verifier, independent of the lead |
+   | Spec and plan | the user decides; the main session drafts | a fresh reviewer of the spec before it is agreed, and of spec and plan together before the plan is approved, then a diff review per edit of substance |
+   | A critical premise | the session, by a citation; else the spike that settles it | the reviewer, who opens the cited place; for a spike, the spike-reasoner, which re-runs only the decisive experiment |
+   | A milestone | its implementer | the orchestrator, which runs the milestone's check before the merge; then one conformance agent per repository over the whole change |
    | The change | the user's code review | the retro over the session transcripts |
 4. **The process records itself.** The planning sessions are kept as a trimmed log
    in the change folder; research leaves reports and an index; the retro reads the
@@ -77,25 +77,23 @@ default model; none restricts tools.
 | `lookup` | haiku | the research pool, a spike or a researcher | finds the sources for one fact and returns labelled verbatim excerpts, no judgement |
 | `spike` | sonnet | the research pool | settles one premise end to end, writes its report and index row |
 | `researcher` | opus | the research pool | answers one survey question from parallel lookups, writes its report and index row |
-| `advisor` | opus | a spike | second read of a critical premise's evidence and conclusion |
-| `lead` | opus | the implement orchestrator | leads one milestone: cuts it into pieces, briefs implementers, reviews their work |
-| `implementer` | opus | a lead | builds and commits one piece from the lead's brief |
-| `verifier` | opus | the implement orchestrator | checks one milestone against its description and contract |
+| `spike-reasoner` | opus | a spike | second read of a critical premise's evidence and conclusion |
+| `implementer` | opus | the implement orchestrator, one per milestone | builds one milestone end to end; resumed for each iteration |
+| `conformance` | opus | the implement orchestrator, one per repository after the last merge | grades the whole change against its spec, plan, rules and coding principles |
 | `retro` | opus, sonnet, haiku | the `spec-retro` workflow | reads the transcripts: pre-pass, blind readers, synthesis, reconciliation, registry recording |
 
-The reviewer, lead, implementer, verifier and retro roles are configurable under
-`roles` in `rpir/config.yaml`. The research agents and their models are fixed by
-the research skill.
+The reviewer, implementer and retro roles are configurable under `roles` in
+`rpir/config.yaml`. The research agents, the conformance agent and their models
+are fixed by the skills that dispatch them.
 
 Only the main session receives a background subagent's result and can resume it
 with SendMessage. A subagent's own background children report to the main session,
 never to the subagent. Two consequences shape the process:
 
 - The research pool runs in the main session, and spikes and researchers run their
-  lookups and advisor in the foreground.
-- The persistent agent of a milestone is its lead, resumed by the orchestrator. A
-  lead does not keep an implementer across its own turns; it briefs a fresh one per
-  piece of work.
+  lookups and spike-reasoner in the foreground.
+- The persistent agent of a milestone is its implementer, resumed by the
+  orchestrator for every iteration.
 
 ## The change folder
 
@@ -155,6 +153,7 @@ committed, and neither are milestone statuses or the statuses `draft` and
 | Plan approved | main, through `scripts/commit-change.sh` | spec, plan, research; the Backlog.md task file when its board is this repository, else committed on its own board |
 | Implement starts | integration branch | spec `status: implementing`; task file on its board's main |
 | In review (end of implement and self-review) | integration branch | status, `impl-report.md`, self-review findings; task file on its board's main |
+| Blocked (a run that ends blocked) | integration branch, never pushed | `status: blocked`, `impl-report.md` |
 | Plan amended | integration branch | spec and plan |
 | `complete` | integration branch | `status: done`, review findings; task file on its board's main |
 | Retro finished | integration branch, or main once merged | retro report |
@@ -172,8 +171,10 @@ uncommitted on the running machine ([docs/tracker.md](tracker.md)).
 `rpir` is the only writer of the log, `state.json` and the spec's `status:`
 line, and it commits only at these boundaries.
 - The spec's `status` moves `draft` → `agreed` → `planned` → `implementing` →
-  `in-review` → `done`; `cancelled` ends a change that stops. `rpir change status`
-  makes each move.
+  `in-review` → `done`; `cancelled` ends a change that stops. A run that leaves
+  a milestone blocked at its iteration limit moves `implementing` → `blocked`;
+  from `blocked` the change goes back to `implementing` when the user resumes
+  it, or to `cancelled`. `rpir change status` makes each move.
 
 ### Every stage starts the same way
 
@@ -185,7 +186,7 @@ Each stage runs `scripts/stage-start.sh <project root>` first. It prints:
   [The user config](#the-user-config)).
 
 It exits 3, writing nothing, when the project is on the old layout or `rpir` is
-missing or older than 0.8.0 (`brew install kentra-io/tap/rpir`).
+missing or older than 0.9.0 (`brew install kentra-io/tap/rpir`).
 
 #### Claims
 
@@ -209,7 +210,7 @@ the project root is not a git repository (a workspace folder of several
 repositories). In untracked mode:
 
 - stages skip their commits of the change folder and say so in one line;
-- leads and verifiers get the spec's path in the main checkout, because the
+- implementers and conformance agents get the spec's path in the main checkout, because the
   worktrees hold no `rpir/`;
 - plan adjustments during implement go in `impl-report.md` as a diff against
   `<change>/.local/reviewed/plan.yaml`;
@@ -256,9 +257,7 @@ spec:
   questionBatch: 5                  # max questions asked in one message
 roles:                              # agent: a subagent type; model: overrides the agent's own
   reviewer:    { agent: "kentra-rpir:reviewer",    model: opus }    # joint review of spec and plan, and diff reviews
-  lead:        { agent: "kentra-rpir:lead",        model: opus }    # one per milestone; resumed for fix rounds
-  implementer: { agent: "kentra-rpir:implementer", model: opus }    # one per piece of work, dispatched by the lead
-  verifier:    { agent: "kentra-rpir:verifier",    model: opus }
+  implementer: { agent: "kentra-rpir:implementer", model: opus }    # one per milestone, dispatched by the orchestrator; resumed each iteration
   impl-orchestrator: { model: opus }                              # the main session running implement
   review-orchestrator: { model: opus }                            # the main session running review
   retro:       { agent: "kentra-rpir:retro",       model: opus }    # synthesis and reconciliation
@@ -270,15 +269,14 @@ research:
   maxLookups: 4                     # lookups one job runs at once
   staleMinutes: 60                  # a running job older than this loses its slot
 implement:
-  maxParallel: 3                    # milestones in progress at once: a lead each, from dispatch to merge
-  cacheWindowMinutes: 5             # a verifier is resumed for re-verification only this soon after its last hand-back
-  maxAttempts: 3                    # per blocker: 2 retries with new guidance, then the user
-  maxVerifyRounds: 3                # lead → verify → fix rounds per milestone
+  mode: standard                    # standard | handsoff; standard asks the user after 7 iterations of a milestone, handsoff blocks it after 20 and goes on
+  maxParallel: 3                    # milestones in progress at once, from dispatch to merge
   worktreesDir: .worktrees          # relative to the project root; gitignored
   branchPrefix: rpir/
   openPullRequest: true             # only when the remote is GitHub and gh is authenticated
   push: true                        # false: the stages commit locally and push only when the user asks
 selfReview:
+  rounds: 5                         # review rounds of the configured reviewers
   reviewers:                        # each { skill: <name> } or { agent: <subagent type> }, plus args; run on every repository after implement; the project's list wins over this default
     - { skill: "{{audit.skill}}", args: "{{audit.args}}" }   # the audit below (or the user config's); skipped while audit.skill is empty
 audit:                              # see "The audit"; the default self-review reviewer; wins over the user config's audit
@@ -293,6 +291,17 @@ audit:                              # see "The audit"; the default self-review r
   the model the implement or review session should run on. The skill says so before
   starting when the session runs on another model.
 - `roles.retro`, `prepass` and `reader` are the `spec-retro` workflow's agents.
+- `implement.mode` sets each milestone's iteration limit (see
+  [Modes and iterations](#modes-and-iterations)). stage-start exits 3 on any
+  other value than `standard` or `handsoff`. One change's mode can be switched
+  at any time and is kept in its `rpir` state.
+- **Coding principles.** The implementer builds by, and the conformance agent
+  grades against, the plugin's `docs/coding-principles.md`. A project replaces
+  it with its own `rpir/coding-principles.md` beside `rpir/config.yaml`, for
+  every repository of the change: when that file exists, the implement skill
+  passes its path instead and the plugin's file is not loaded.
+- `selfReview.rounds` caps the [self-review](#self-review) review rounds per
+  repository.
 - `selfReview.reviewers` lists the reviewers [self-review](#self-review) runs on
   every repository. A reviewer is an entry, `{ skill | agent, args }`: a skill
   run by a general-purpose subagent, or an agent type. The default entry runs
@@ -341,8 +350,8 @@ confirms it. The spec's frontmatter records it.
 |---|---|---|
 | Fits | a bug fix, a chore, a change one milestone builds | several components, parallel work, a checkpoint the user wants |
 | Planning writes | `spec.md` | `spec.md` and `plan.yaml` |
-| Joint review | the spec alone | spec and plan together |
-| Implemented as | one milestone built from the spec, with a lead, implementers and a verifier | the plan's milestones |
+| Reviews | the spec, before it is agreed | the spec before it is agreed, then spec and plan together |
+| Implemented as | one milestone built from the spec by one implementer | the plan's milestones |
 
 Both tiers research their premises the same way.
 
@@ -425,14 +434,18 @@ reverse.
    `(hands-off)`.
 5. **Write `spec.md`:** complete the sections step 2 has not filled, and show it
    section by section.
-6. **Agree the spec.** Only the user's explicit agreement runs `rpir change status <change> agreed`,
-   with Open questions empty and no call still marked `(hands-off)`. A small-tier change goes on to the joint review.
+6. **Review and agree the spec.** A fresh reviewer reads the draft once every
+   critical premise's job has reported (see [Reviews](#reviews)). Only the
+   user's explicit agreement then runs `rpir change status <change> agreed`,
+   with Open questions empty and no call still marked `(hands-off)`. At the
+   small tier this review is the spec's full review, and the session goes on
+   to step 9.
 7. **Write `plan.yaml`** (standard tier), as described under
    [Coarse plans](#coarse-plans). Validate it with `milestoned-plan-dag validate`,
    then show one line per milestone and the DAG from `milestoned-plan-dag resolve`,
    marking what runs in parallel.
-8. **Joint review**, once every critical premise's job has reported. See
-   [Reviews](#reviews).
+8. **Joint review** of spec and plan together, before the user approves the
+   plan. See [Reviews](#reviews).
 9. **Edits and diff reviews** until the user is satisfied.
 10. **Approve and commit.** The user approves the plan, or at the small tier the
     reviewed spec. The session waits for this change's running research jobs (or
@@ -459,7 +472,7 @@ can be a few lines.
 ---
 title: <short name>
 type: feature            # feature | bug | chore
-status: draft            # draft | agreed | planned | implementing | in-review | done
+status: draft            # draft | agreed | planned | implementing | blocked | in-review | done | cancelled
 tier: standard           # small | standard
 issue:                   # tracker link, when a tracker is configured
 planningLog: planning-log.jsonl
@@ -481,24 +494,27 @@ planningLog: planning-log.jsonl
 ### Coarse plans
 
 The planning session writes `plan.yaml` itself, in milestoned-plan-dag schema
-0.5.0. A plan says what to build and why, and how it is checked; the lead reads
-the repo and decides how. There are no steps and no code.
+0.5.0. A plan says what to build and why, and how it is checked; the
+implementer reads the repo and decides how. There are no steps and no code.
 
 - **A milestone** is a deliverable a reviewer could merge on its own: one
   component, or one capability that can be checked on its own. Split only when
   parallel work or a checkpoint needs it. Most changes need 3 to 8 milestones.
 - **The plan's `description`** settles what milestones share: file header layout,
-  naming rules, which tests need Docker or a real tool, the standard check, and a
-  map from each spec requirement to the milestone whose criterion covers it.
+  naming rules, which tests need Docker or a real tool, the repository's full
+  check (implement runs it at the end), and a map from each spec requirement to
+  the milestone whose criterion covers it.
 - **Each milestone** holds:
   - `goal`;
   - `description`: scope (files and directories, from the spec's Layout), the
     interfaces it provides and uses (from its Abstractions), the decisions it
     follows, and its risks with the premise ids they rest on;
   - `deliverables`: every file, and each type it introduces;
-  - `contract`: the repo's standard `check`; one criterion per behaviour, named
-    after the test that proves it, or `human:` and what the user checks; and
-    `paths`, the milestone's write-set. When research gives a machine-readable
+  - `contract`: a `check` sized to what the milestone does and changes (unit
+    tests only, one service's integration tests, a link check); one criterion
+    per behaviour, named after the test that proves it, or `human:` and what
+    the user checks, only for a judgement call or a step that needs the user's
+    secrets or authority; and `paths`, the milestone's write-set. When research gives a machine-readable
     worklist, one criterion is a script that checks every entry under `paths`;
   - `depends-on`: every milestone whose output it uses. Order in the file creates
     no edge;
@@ -536,23 +552,28 @@ unchanged.
 
 - **Plan-level `rules`** apply to every milestone, for example the constitution and
   the project's architecture skill.
-- **Milestone-level `rules`** add only what that milestone needs.
-- **Leave out** anything Claude Code loads by itself: `CLAUDE.md`/`AGENTS.md`, and
-  path-scoped `.claude/rules/*.md`, which load when a matching file is read.
+- **Milestone-level `rules`** are the repository rules that apply to what that
+  milestone changes: `.claude/rules` including path-scoped ones (they load only
+  once the agent reads a matching file), skills, and docs that set conventions.
+  `CLAUDE.md` and `AGENTS.md` stay out; Claude Code loads them by itself.
 
-The lead loads every rule and names it in every brief, the implementer loads it
-before writing code, and the verifier grades the code against the same list.
+The orchestrator passes the plan-level and milestone rules to the implementer,
+which loads them before writing code and still applies a rule it finds that the
+plan missed. The conformance agent grades the code against the same list.
 
 ### Reviews
 
-Spec and plan are reviewed together, once, by one fresh `reviewer` (Opus), before
-the user approves the plan. Each later edit of substance gets a diff review by
-another fresh reviewer. The plan skill dispatches each with the Agent tool from
+A fresh `reviewer` (Opus) reads every document before the user agrees or
+approves it: the spec draft before the user agrees it (step 6), and, at the
+standard tier, spec and plan together before the user approves the plan
+(step 8). Each later edit of substance gets a diff review by another fresh
+reviewer. The plan skill dispatches each with the Agent tool from
 `skills/plan/reviewer-prompt.md`. The reviewer changes nothing; it reports.
 
 | The edit | Review |
 |---|---|
-| The finished spec and plan (at the small tier, the spec) | Joint review, once |
+| The spec draft, before it is agreed | Full review of the spec |
+| The finished plan, before it is approved (standard tier) | Joint review of spec and plan |
 | A change to a requirement, goal, non-goal, premise, design decision, layout, abstraction, milestone contract, `paths` or `deliverables`, including an answer to a decision finding | Diff review |
 | Wording, typos, formatting; a technical fix applied as the reviewer wrote it | None. The user sees the diff. |
 
@@ -563,8 +584,9 @@ project rules that govern the files the change touches (`CLAUDE.md` and
 `AGENTS.md` on their paths, path-scoped `.claude/rules`, and the skills those or
 the plan's `rules` call for).
 
-**The joint review** answers a fixed checklist yes or no, with evidence for every
-"no":
+**A full review** (of the spec, or the joint review) answers a fixed checklist
+yes or no, with evidence for every "no"; the Plan items only when there is a
+plan:
 
 - **Spec:** every decision the session reached is in the spec, and nothing it did
   not reach; every premise has an importance, a status and evidence, every
@@ -631,17 +653,17 @@ than its size says so in its report's Size line instead of growing, and the main
 session re-queues it at the right size.
 
 **Premises.** A spike on a `critical` premise reads official docs and source
-first, runs experiments when they leave it open, and has the `advisor` read its
-evidence and draft conclusion. The advisor re-runs only the decisive experiment
+first, runs experiments when they leave it open, and has the `spike-reasoner` read its
+evidence and draft conclusion. The spike-reasoner re-runs only the decisive experiment
 and any anomaly. A `normal` premise gets a docs check only: no experiments, no
-advisor. Official docs or source code at the version in question settle a premise
+spike-reasoner. Official docs or source code at the version in question settle a premise
 on their own.
 
 **Source labels.** Every lookup labels each source with its kind (official docs;
 source code, changelog or release notes; standard; independent paper or
 benchmark; vendor benchmark or marketing; community post; secondary summary), its
 publisher, its date and the version it describes, and quotes it verbatim. The
-spike, researcher and advisor weigh each claim by that label, the date and the
+spike, researcher and spike-reasoner weigh each claim by that label, the date and the
 version match. A vendor benchmark, a community post or a secondary summary never
 settles a premise on its own. Each report says which kinds of source its
 conclusion rests on.
@@ -711,27 +733,25 @@ workflow: outside an rpir stage, the research skill then stops and runs nothing.
 **Skill:** `kentra-rpir:implement` · main session as the **orchestrator**
 (`roles.impl-orchestrator`, Opus)
 
+This section gives the roles, the protocol and the reasons for them. The
+mechanics of resuming, compaction and recording live only in
+`skills/implement/SKILL.md`.
+
 The session that invokes the skill is the orchestrator. It builds the change
 milestone by milestone, each in its own git worktree, independent milestones in
-parallel:
+parallel, with one implementer per milestone and one conformance agent per
+repository at the end ([Roles](#roles)).
 
-| Role | Dispatched by | Lives |
-|---|---|---|
-| **lead** (`roles.lead`, Opus) | the orchestrator, one per milestone | the whole milestone; resumed with SendMessage for every fix round |
-| **implementer** (`roles.implementer`, Opus) | the lead, one per piece of work, one at a time | one piece |
-| **verifier** (`roles.verifier`, Opus) | the orchestrator, when a lead hands back | one milestone's verification; resumed for a re-verification within the cache window |
+The implementer owns its milestone end to end: it reads the repo, makes the
+design calls inside the contract, builds, commits, runs the check, maps every
+criterion to its evidence and hands back `DONE`, `DONE_WITH_CONCERNS`,
+`NEEDS_CONTEXT` or `BLOCKED` (`agents/implementer.md`).
 
-What stays fixed is the protocol: DAG order, a verifier independent of the lead
-for every milestone, fix rounds to the same lead, and the escalation ladder. The
-orchestrator's judgement answers what a lead cannot, resolves merge conflicts,
-adjusts the plan without changing the spec, and decides what goes to the user. It
-keeps its own context to hand-backs, verdicts and `rpir show --json`; the leads and
-verifiers read the code.
-
-**Why the Agent tool and not a workflow.** Leads dispatch implementers, and only
-Agent-tool subagents can dispatch subagents. The Agent tool takes no working
-directory, so every dispatch prompt names the worktree's absolute path, and every
-agent starts each shell command with `cd <worktree> &&`.
+**Why the Agent tool and not a workflow.** The orchestrator resumes each
+implementer with SendMessage, and implementers may dispatch subagents of their
+own; only Agent-tool subagents allow both. The Agent tool takes no working
+directory, so every dispatch prompt names the worktree's absolute path, and
+every agent starts each shell command with `cd <worktree> &&`.
 
 ### Worktrees and branches
 
@@ -759,138 +779,75 @@ project root, which is among the repositories when it is a git repository.
 
 ### The orchestrator loop
 
-1. **Start.** Run `scripts/stage-start.sh` with `--change <change> --stage
-   implement`. Find the change. Stop on a `full` or `light` spec. At the standard
-   tier, validate and resolve `plan.yaml`. At the small tier, build the one
-   milestone (below), confirm its contract with the user and write it as a
-   one-milestone `plan.yaml` in the integration worktree. List the other
-   unfinished implementations with `rpir list`. Create an integration worktree in
-   each repository and record it with `rpir repo add`, run
-   `rpir change status <change> implementing` (main's spec stays `planned`; at the
-   small tier it commits the `plan.yaml` with the status), and run each repository's check once for a green baseline.
-2. **Sync, then dispatch leads.** Run `rpir plan sync` before every scheduling
-   pass. A milestone whose contract changed is sent the new contract with
-   SendMessage and its lead re-linked with `rpir agent add ... --role lead`; a
-   dropped milestone's lead is stopped with TaskStop, its worktree and branch are
-   removed and `rpir milestone cleaned` is run; a manual milestone gets no lead,
-   waits as `waiting-on-user`, and `rpir milestone done` records it. For every
-   milestone whose dependencies are merged, while fewer than
-   `implement.maxParallel` milestones are in progress (a lead dispatched, not yet
-   merged or settled as blocked), create its worktree, run `rpir milestone start`
-   and dispatch a lead in the background with `lead-prompt.md`: the spec's path,
-   the plan's `description`, the plan-level and milestone `rules`, and the
-   milestone's goal, description, deliverables and contract. Run `rpir agent add`
-   right after each dispatch. Ready milestones are dispatched in one message so
-   they run in parallel.
-3. **Lead hand-backs.** Record each with `rpir agent outcome`. `DONE` goes to
-   verification. `DONE_WITH_CONCERNS` is settled first: a concern that a
-   criterion, the check or a documented command fails, or cannot run, somewhere
-   is a correctness concern, never noted and passed on. `NEEDS_CONTEXT` and
-   `BLOCKED` get an answer, guidance, a plan adjustment or the user. `WAITING` is
-   not verified (see [WAITING](#waiting)).
-4. **Verify** (see [Verifier rules](#verifier-rules)). A `PASS` integrates; a
-   `PASS` with pending `human:` criteria integrates too, and the user checks those
-   at the finish. A `FAIL` goes back to the same lead with the findings verbatim.
-   After `implement.maxVerifyRounds` FAILs the milestone counts as blocked, which
-   `rpir milestone block` records.
-5. **Integrate.** Merge the milestone branch into the integration branch with
-   `--no-ff`, resolve any conflict keeping both sides' intent, run the check
-   there, record the head with `rpir repo head`, remove the milestone worktree, record
-   the merge with `rpir milestone done`, and dispatch whatever is
-   now unblocked.
-6. **Finish.** Show the user every pending `human:` criterion, in the integration
-   worktree, and record each answer; a rejected one is fixed by a fresh lead in a
-   new milestone worktree, verified and integrated first. Then write
-   `impl-report.md`, run `rpir change step <change> report` and invoke
-   [self-review](#self-review), which ends the stage: it sets `in-review`,
-   pushes, opens the pull requests and releases the claim.
+1. **Start.** Claim the change, set up an integration worktree per repository
+   and confirm a green baseline.
+2. **Sync, then dispatch.** Bring the state in line with `plan.yaml`, then
+   dispatch an implementer for every ready milestone, up to
+   `implement.maxParallel` at once.
+3. **Hand-backs.** Settle each: answer it, give guidance, adjust the plan or
+   ask the user.
+4. **Gate.** Run the milestone's check itself, in its worktree; a failure goes
+   back to the same implementer.
+5. **Integrate.** Merge the milestone into the integration branch and dispatch
+   what is now unblocked.
+6. **Conformance.** Once every milestone is merged, see
+   [Conformance](#conformance).
+7. **Finish.** Write `impl-report.md` and invoke [self-review](#self-review),
+   which ends the stage.
 
 The skill holds the detail of each call.
 
-### Milestone leads
+### Checks
 
-The lead owns the design inside its milestone. It reads enough of the spec and the
-repo to cut the milestone into pieces (most need one to four), each work one
-implementer finishes and commits in one go. It dispatches a **fresh implementer
-per piece**, one at a time because they share the worktree, each from a brief:
+The small-tier milestone, every conformance-fixes milestone, the conformance
+agent and self-review's final check run the repository's full check.
 
-- the worktree and branch;
-- the piece: what to build and why;
-- the files to read, by absolute path, and the spec sections by heading;
-- the design calls the lead made for it: names, interfaces, where things go;
-- the rules to load, the paths it may change, and the check that must pass;
-- in a fix round, the verifier findings the piece settles, verbatim.
+### Modes and iterations
 
-The implementer reads the files the brief names and whatever else it needs in the
-repo, builds the piece, commits once the check passes, and reports `DONE`,
-`DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` or `BLOCKED` with the command and its exit
-status. The lead reviews every hand-back (the check line, the paths the commits
-touch, the diff where design matters) before the next piece. Something wrong goes
-to another fresh implementer whose brief says what is wrong and what right looks
-like. Per blocker, the lead allows two fresh tries with new guidance, then hands
-back `BLOCKED`.
+An **iteration** is one resume of a milestone's implementer, for a failed check
+or for guidance; `rpir` keeps the count as the milestone's `iterations`. The
+change's **mode** sets the limit:
 
-**Context.** Every resume re-reads the lead's whole context, and after more than 5
-minutes it re-writes it at Opus price. So the lead keeps its context to the
-milestone, the spec sections it needs, its briefs and the hand-backs; whole files
-are the implementers' to read.
+| Mode | Limit | At the limit |
+|---|---|---|
+| `standard` | 7 | the orchestrator asks the user: 7 more iterations (then asks again), guidance from them, or block the milestone |
+| `handsoff` | 20 | the orchestrator blocks the milestone with `rpir milestone block`; its dependents wait, the rest of the plan goes on, and the report lists the block |
 
-The lead decides anything inside the milestone's contract. It hands back
-`NEEDS_CONTEXT` or `BLOCKED` instead for a change outside the milestone's paths, a
-change to a criterion, the check, an interface the milestone provides or behaviour
-the spec describes, a trade-off nobody settled, or a new dependency. It finishes by
-running the check itself and handing back the evidence: commits, the check's exit
-status and summary, one line per criterion, one line per implementer, and its
-decisions, concerns and observations.
+The user switches one change's mode at any point, in planning
+or implementation, by saying so in prose; the session runs
+`rpir change mode <change> standard|handsoff`, and the mode holds for that
+change, resumes included. A switch applies the new limit at once: a milestone
+already at or past it is handled as at the limit. The plan stage's hands-off
+mode is separate and does not set it.
 
-### WAITING
+### Conformance
 
-A subagent's Agent tool may start an implementer in the background even when the
-lead asks for the foreground. The implementer's hand-back then reaches the lead as a
-message only while the lead's turn is still going. So:
+Once every milestone is merged, the orchestrator dispatches one
+`kentra-rpir:conformance` agent per repository, always, in one message, from
+`skills/implement/conformance-prompt.md`. It runs the repository's full check and
+grades the whole change against the spec, the plan, each milestone's `paths`
+and `rules`, and the coding principles (`agents/conformance.md`); it returns
+grouped findings and the `human:` criteria for the user. Each pass is recorded
+with `rpir pass record ... conformance`.
 
-1. The lead keeps its turn going with the Monitor tool, on an until-loop that ends
-   once the branch head has moved past the piece's base; the hand-back follows the
-   commit. Claude Code refuses a foreground `sleep`.
-2. When Monitor is unavailable or its turn must end while the implementer runs,
-   the lead hands back `STATUS: WAITING`, naming the implementer.
-3. The implementer's report then goes to the orchestrator. The orchestrator sets
-   the milestone's phase to `waiting`, and when the report arrives resumes the same
-   lead with it verbatim. That continues the same round.
+A repository with findings gets one more milestone, inserted into `plan.yaml`:
+`conformance-fixes` (or `conformance-fixes-<repo>` in a multi-repository plan),
+depending on every other milestone, one criterion per finding, gated on the
+repository's full check. It is built like any milestone: a fresh implementer,
+the gate, the iteration limit. Before merging it, the orchestrator checks each
+finding against its diff and records it as fixed with its commit, or open. A
+failing full check or a criterion without evidence is fixed, never declined; a
+fix that would change the spec goes to the user.
 
-A WAITING lead is mid-piece: the orchestrator never verifies it.
+### A run that ends blocked
 
-### Verifier rules
-
-- **Independent.** Every milestone the lead hands back is checked by a verifier
-  that did not build it. The verifier gets the milestone, never the lead's report.
-- **Fresh for the first verification** of each milestone.
-- **Resumed only within the cache window.** For a re-verification after a fix, the
-  orchestrator takes the verifier's `stoppedAt` from `rpir show --json`. Within
-  `implement.cacheWindowMinutes` it resumes the same verifier with SendMessage,
-  while its prompt cache is warm; otherwise, or when it cannot be reached, it
-  dispatches a fresh one.
-- **A resumed verifier verifies from scratch:** it re-runs the full check,
-  re-reads the whole diff from the base, and goes through every check again. Its
-  earlier findings are one input, not the scope.
-
-The verifier grades the milestone against its description and contract, in this
-order:
-
-1. **Check:** the contract's `check` passes.
-2. **Criteria:** a named test exists, asserts what the criterion says (not
-   something weaker) and passes; a named command shows what the criterion's `then`
-   says; a `human:` criterion is listed as PENDING for the user.
-3. **Paths:** `git diff --name-only <base>...HEAD` lists only files in `paths`.
-4. **Consumers:** for each changed file, what reads it outside the check's reach
-   (another module's build, a script that loads a template, a generator, a test
-   suite the check skips) is run. One that now fails is a finding, even when the
-   check passes.
-5. **Intent:** the whole diff against the milestone's description and the spec
-   sections it builds: everything it names is there, and nothing beyond its scope.
-6. **Rules:** the code follows every listed rule.
-
-It returns `PASS` or `FAIL` with findings, each tagged with the check it failed.
+A milestone blocked at its iteration limit (by the user's choice in `standard`,
+by the limit in `handsoff`) ends the run once nothing else can run. Implement
+then writes `impl-report.md` with its Blocked section (each blocked milestone,
+its iteration count and its last failure), skips conformance and self-review,
+pushes nothing, and runs `rpir change status <change> blocked`, which commits
+the change folder on the integration branch. Resuming the change runs
+`rpir change status <change> implementing`.
 
 ### The state log
 
@@ -902,51 +859,33 @@ nothing. `<change>/.local/activity.json` holds each linked agent's last tool and
 time, which the plugin's `PostToolUse` hook has `rpir` overwrite. `rpir` is the
 only writer of the log, `state.json` and the spec's `status:` line.
 
-The orchestrator records dispatches, hand-backs, verdicts, merges and blocks
-through `rpir` and reads `rpir show --json`. `state.json` holds, per repository,
-the path, integration worktree, branch, base and head; per milestone its status,
-worktree, branch and base, the lead's and verifier's agent ids with their outcomes
-and times, the time spent implementing, verifying and fixing, and the lead and
-verify round counts. The `SubagentStart` and `SubagentStop` hooks record
-`agent-started` and `agent-stopped` through `rpir` as well.
-
-**After a session resume or compaction,** the orchestrator re-reads `rpir show
---json` and the integration branch's merges. It waits for agents shown as running;
-after a compaction a `waiting` milestone keeps waiting for its implementer's
-report. After a process resume it resumes each running lead and verifier with
-SendMessage, telling a lead also that implementers it started
-before the resume are gone: the lead checks the branch for each piece's commit and
-briefs a fresh implementer for unfinished work. An agent SendMessage can no longer
-reach is replaced by a fresh one; a fresh lead is told the earlier lead's commits
-are on the branch.
+The orchestrator records every dispatch, hand-back, check result, resume, merge
+and block through `rpir` in the same turn the milestone changes phase, and reads
+`rpir show --json`. `state.json` holds the change's status, step and mode; per
+repository the path, integration worktree, branch, base and head; per milestone
+its status, worktree, branch, base, iterations, blocked reason and the time spent
+implementing and fixing; each agent's role, outcome and times; and the recorded
+passes. The `SubagentStart` and `SubagentStop` hooks record `agent-started` and
+`agent-stopped` through `rpir` as well.
 
 ### Small tier
 
 Planning writes no `plan.yaml` for a small-tier change. The orchestrator builds
 one milestone from the spec: number 1, the change's slug, the spec's title as goal, the files the
-Layout names as deliverables and paths, the repo's standard check, and one
+Layout names as deliverables and paths, the repository's full check, and one
 criterion per numbered requirement. The user confirms that contract, which stands
 in for an approved plan. The orchestrator writes it as a one-milestone `plan.yaml`
 (`schemaVersion: 0.5.0`) in the integration worktree, and
 `rpir change status <change> implementing` commits it on the integration branch
 with the status. The change then runs like a standard plan through
-`rpir plan sync`: a lead, its implementers and a verifier.
+`rpir plan sync`: one implementer, the gate, and conformance at the end.
 
 ### What the orchestrator decides, and what goes to the user
 
-| The orchestrator resolves | The orchestrator asks the user |
-|---|---|
-| Missing context: it supplies what the lead needs | A change to a requirement or to behaviour the spec describes |
-| A technical contradiction with one clear answer | A trade-off the spec did not settle |
-| Merge conflicts between milestones | A conflict with the constitution |
-| Flaky or environment failures it can fix | Dropping or deferring a milestone, or another change to scope |
-| Plan adjustments that keep the spec intact: renaming a file, splitting a milestone, a different patch version | A new dependency, or an API or contract other code relies on that the plan did not name |
-| | A blocker still unresolved after two retries |
-
-**Escalation ladder,** per blocker: two retries, each resuming the lead with new
-guidance or context, then the user (`implement.maxAttempts`). A failing message is
-never re-sent unchanged. Milestones that do not depend on the blocked one keep
-going while the user is asked.
+The orchestrator decides what it can settle without changing the spec and asks
+the user the rest, by the table in the implement skill's "Decide or ask"
+section. Its own calls go in `impl-report.md`, one line each, so the user can
+review and reverse them.
 
 **Plan adjustments** are edited into `plan.yaml` on the integration branch,
 validated, committed with the reason, and listed in `impl-report.md`. In untracked
@@ -960,38 +899,31 @@ that would change `spec.md` goes to the user.
 is written, or by the user to resume it
 
 Self-review is the last part of implementing: the user's review starts from a
-branch that already took one round of critique. The change stays `implementing`
-and has no column of its own; its `rpir change step` is `self-review`.
-
-1. **Reviewers.** Each reviewer of `selfReview.reviewers` runs once per
-   repository, in the foreground, on the integration worktree, from
-   `skills/self-review/reviewer-prompt.md`. It hands back findings, or
-   `not run: <reason>`.
-2. **Settle.** The orchestrator numbers the findings `S1`, `S2`, … and settles
-   every one without asking the user: a fix (small ones itself, larger ones as
-   a milestone with a fresh lead, a verifier and a merge), or a decline with a
-   reason. A user instruction about a finding overrides the judgement.
-3. **Record and hand over.** The rows go under `## Self-review` in
-   `impl-report.md`. Only then does self-review run `rpir change status
-   <change> in-review`, push, open the pull requests and release the claim.
+branch that already took several rounds of critique. The change stays
+`implementing` and has no column of its own; its `rpir change step` is
+`self-review`. Per repository, the orchestrator runs one `/simplify` pass, then
+up to `selfReview.rounds` (default 5) rounds of fresh reviewers from
+`selfReview.reviewers`, then the repository's full check. Every `high` finding
+and every check failure is fixed; the orchestrator settles every other finding
+as fixed, declined with a reason, or left `open` for the user. Each finding
+becomes an `S<n>` row in `impl-report.md` and each pass a recorded pass. Only
+then does self-review set `in-review`, push, open the pull requests and release
+the claim. The steps are in `skills/self-review/SKILL.md`.
 
 ### `impl-report.md`
 
-Per milestone: the outcome, lead rounds, implementers, verify rounds (fresh and
-resumed) and the merge commit; each verifier FAIL and its findings; pending
-criteria and the user's answers; concerns and how each was settled; the lead's
-decisions; replaced agents; and what agents observed but did not fix. Then the
-plan adjustments, the decisions the user made, and the merge conflicts resolved.
-A Repositories table at the top gives each repository's path, integration worktree,
-branch and base; review reads it there. For a plan
-that spans several repositories the milestones form one table per repository, and
-a merge order says which pull request merges first. Each lead's final CONCERNS and
-OBSERVED lines are copied verbatim. The retro checks every claim in it against the transcripts.
+The template is `templates/impl-report.md`; it lists the sections. The report
+records per milestone what happened and what the implementer decided, then the
+orchestrator's and the user's decisions, the conformance findings, the `human:`
+criteria and the pass metrics. The retro checks every claim in it against the
+transcripts.
 
 Two tables hold the findings, **Self-review** (written by self-review) and
 **Review** (written by review). A row is a finding: id (`S<n>` or `R<n>`),
 source (the reviewer, or `user`), severity, location (`<repo>:<path>[:<line>]`),
-text, and resolution: `fixed <sha>` or `declined: <reason>`. The retro reads
+text, and resolution. **Pass metrics** holds one row per `pass-recorded` event:
+pass (`conformance`, `simplify` or `review`), round, repository, findings by
+group, fixed, declined, open, and the lines the fixes changed. The retro reads
 them as its main input.
 
 ## Stage 3: review
@@ -1000,10 +932,12 @@ them as its main input.
 
 Review is the user's interactive code review. The skill presents the change:
 the pull request or branch (one diff per repository), a line per milestone, the
-self-review findings and their resolutions, the verifier findings and concerns,
-plan adjustments, blocked milestones, and anything in `impl-report.md` that
-needs a decision. A small correction the session makes itself; anything bigger
-is built like a milestone, with a fresh lead, a verifier and a merge.
+self-review findings and their resolutions, the conformance findings and the
+implementers' concerns, plan adjustments, blocked milestones, and anything in
+`impl-report.md` that needs a decision. It asks the user to check each `human:`
+criterion; one the user rejects becomes a correction. A small correction the
+session makes itself; anything bigger is built like a milestone, by a fresh
+implementer gated on its check, and merged.
 
 Each correction becomes an `R<n>` row under `## Review` in `impl-report.md`,
 with its resolution. The rows stay uncommitted for `complete`. Review changes
@@ -1048,23 +982,23 @@ failure. In untracked mode nothing is committed.
 Grounded in the research on agent-session retros (sources at the end).
 
 1. **Pre-pass** (`roles.prepass`).
-   - Per implement session: every lead, implementer and verifier of each milestone,
-     found flat in the session's `subagents/` folder, with counts of lead rounds,
-     implementers, verify rounds and resumes, FAILs, WAITING hand-backs, errors,
-     test runs and writes outside `paths`, and a skeleton timeline.
+   - Per implement session: every implementer of each milestone and every
+     conformance agent, found flat in the session's `subagents/` folder, with
+     counts of implementers, iterations, errors, test runs and writes outside
+     `paths`, whether the milestone ended blocked, and a skeleton timeline.
    - Per planning session: the fresh tokens and time of the main session and of
-     every agent (reviewers, research jobs, nested lookups and advisors,
+     every agent (reviewers, research jobs, nested lookups and spike-reasoners,
      Workflow-tool runs), question rounds, and backward `status:` edits. The
      planning stage starts where the plan skill first loads; everything before it
      is counted on its own line, as work before the plan skill.
 2. **Blind readers** (`roles.reader`), one per milestone and one for the planning
    sessions. None of them reads `impl-report.md`. A milestone reader gets the
    spec, the plan, the milestone's diff, its signals and skeleton, and its
-   agents' transcripts, starting from the lead's briefs, where a wrong belief
-   often starts. It writes a timeline and the **decisive points**: the earliest
+   agents' transcripts, starting from the implementer's dispatch prompt and each
+   resume message, where a wrong belief often starts. It writes a timeline and the **decisive points**: the earliest
    step where an agent acted on a wrong belief, working back from the first visible
    symptom. A milestone with troubled signals is read in full; a clean one is
-   skimmed, checking that verification ran what the criteria say, because a
+   skimmed, checking that the orchestrator's check ran what the criteria say, because a
    passing run can still be a lucky pass. The planning reader reads the planning
    log, the spec and plan with their ledgers and writer gaps, and the research
    reports and index, looking for research sized wrong or repeated, premise rows
@@ -1105,8 +1039,8 @@ and a small model may answer it instead of doing the task.
 
 1. **Header:** the change, tier, commits, the model per role, the plugin and skill
    versions, the sessions read.
-2. **Outcome:** two or three sentences, taken from the verifier results rather than
-   the report.
+2. **Outcome:** two or three sentences, taken from the orchestrator's check
+   results and the conformance findings rather than the report.
 3. **Planning cost:** one row per session, part and role, with agent count, fresh
    tokens and time. Work before the plan skill gets its own lines, apart from the
    plan stage, and is not planning cost. A Workflow-tool run shows the tool's own
@@ -1114,9 +1048,9 @@ and a small model may answer it instead of doing the task.
    diff review counts, and research jobs by size.
 4. **Research:** one row per report: kind, verdict and confidence, the source kinds
    it rests on, and whether the implementation bore it out.
-5. **Implementation cost:** per milestone, lead rounds, implementers, verify rounds
-   (fresh and resumed), WAITING hand-backs, fresh tokens for lead, implementers and
-   verifiers, and wall time; and the orchestrator's own fresh tokens and wall time.
+5. **Implementation cost:** per milestone, implementers, iterations, fresh
+   tokens and wall time; then the conformance agents' and the orchestrator's own
+   fresh tokens and wall time.
 6. **Self-report reconciliation:** a row per contradicted or unsupported claim,
    with its verdict and evidence, plus a count of the claims confirmed.
 7. **Timeline:** planning, then per milestone, with decisive points marked.
@@ -1253,7 +1187,11 @@ While `/kentra-rpir:implement` runs, a side pane draws the plan as a graph, one 
 per milestone with its status, and a band above the prompt summarises the run. It
 reads the change's `state.json` and `activity.json`, written by `rpir`, not
 transcripts, so any session shows the same graph, also after the orchestrator
-ended. The [README](../README.md#watching-an-implement-run) describes it.
+ended. A milestone's status is one of `waiting`, `ready`, `implementing`,
+`implemented`, `failed`, `fixing`, `done`, `blocked` and `waiting-on-user`; a
+started milestone's box shows its implementing and fixing times and its
+iterations. The header and the band end with `· blocked` while the change is
+blocked. The [README](../README.md#watching-an-implement-run) describes it.
 
 ## Plugin layout
 
@@ -1262,26 +1200,32 @@ ended. The [README](../README.md#watching-an-implement-run) describes it.
 skills/
   plan/       SKILL.md  reviewer-prompt.md
   research/   SKILL.md
-  implement/  SKILL.md  lead-prompt.md  verifier-prompt.md
+  implement/  SKILL.md  implementer-prompt.md  conformance-prompt.md
   self-review/  SKILL.md  reviewer-prompt.md
   review/     SKILL.md
   complete/   SKILL.md
   improve/    SKILL.md
   improve-plugin/  SKILL.md
 agents/
-  reviewer.md  lookup.md  spike.md  researcher.md  advisor.md
-  lead.md  implementer.md  verifier.md  retro.md
+  reviewer.md  lookup.md  spike.md  researcher.md  spike-reasoner.md
+  implementer.md  conformance.md  retro.md
 workflows/
   spec-retro.js
 scripts/
   sessions.sh  redact.sh  planning-log.sh  commit-change.sh  research-queue.sh
   stage-start.sh  migrate-layout.sh  improvements.mjs
+cli/                            # the rpir CLI, a Go module
+  cmd/rpir/   change.go  milestone.go  agent.go  pass.go  …   # one file per command
+  internal/                     # events, state, plan, tracker, hook, …
 templates/
   spec.md  impl-report.md  spec-retro.md  config.yaml  user-config.yaml
 hooks/
   hooks.json  nudge.sh          # the SessionStart nudge
-  types/                        # the milestone graph pane
-docs/process.md                 # this document
+  layout.ts  nav.ts  register.tsx  state.ts   # the milestone graph pane
+docs/
+  process.md                    # this document
+  coding-principles.md          # what the implementer builds by and conformance grades
+  tracker.md                    # the Backlog.md tracker
 README.md
 ```
 

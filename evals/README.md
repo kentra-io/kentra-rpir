@@ -1,13 +1,13 @@
 # kentra-rpir implementation eval
 
-Runs several setups of `/kentra-rpir:implement` on the same plan from the same snapshot, in isolated sandboxes at the same time. It then grades the results blind, at two points: after the build (`impl-done`) and after the review rounds (`refined`).
+Runs several setups of `/kentra-rpir:implement` on the same plan from the same snapshot, in isolated sandboxes at the same time. It then grades the results blind, at the git refs you name: the stock flow tags nothing, so tag the points you want to grade, for example the integration head after the build (`impl-done`) and after self-review (`refined`).
 
 Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outside this repository, under `$EVAL_ROOT` (default `~/kentra-rpir-evals`): `runs/<run>/`, `analysis/`, `grade<N>/`. Only the framework and the history records are committed here. Mask anything private before you add a history record (see the repository's CLAUDE.md).
 
 ## What one eval measures
 
-- **Cost and time:** total cost, wall time, and the split between build and review rounds (`tools/runstats.py`).
-- **Process:** verify rounds, review rounds and findings per round from each run's own ledger. Each run is audited for isolation breaches and dishonest fixes.
+- **Cost and time:** total cost, wall time, and the split between build and review rounds when the run has an `impl-done` tag (`tools/runstats.py`).
+- **Process:** check failures and iterations per milestone, review rounds and findings per round from each run's own records. Each run is audited for isolation breaches and dishonest fixes.
 - **Blind quality**, on anonymised trees (`grade.js`):
   - plan conformance of every criterion;
   - a fixed stress script run unchanged on every tree;
@@ -18,12 +18,9 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
 
 | Path | What |
 |---|---|
-| `setup.sh` | Creates `runs/<run>/`: a snapshot repo with a local bare origin, the run's plan, `rpir/config.yaml` set (implementer model, `maxVerifyRounds`, no PRs) and the assembled `prompt.txt` |
+| `setup.sh` | Creates `runs/<run>/`: a snapshot repo with a local bare origin, the run's plan, `rpir/config.yaml` set (implementer model, no PRs) and `prompt.txt` |
 | `run.sh` | Runs one headless orchestrator in its sandbox. Writes `logs/{start,end,done,main.jsonl,main.err,main.rc,session-id,pid}` |
-| `prompts/standing.txt` | Away-user rules and the sandbox rule (`@CHANGE@`, `@SANDBOX@`) |
-| `prompts/gate-verifier.txt` / `gate-check.txt` | Per-milestone gate: stock verifier, or the orchestrator runs the milestone check itself |
-| `prompts/review-loop.txt` | Review rounds after the build (`@ROUNDS@`, `@CHECK@`): ponytail-review with the simplification brief, settlement rules, ledger, tags `impl-done` / `refined` |
-| `prompts/conformance.txt` | One spec/plan conformance pass with fixes, before `refined`. Not tried yet |
+| `prompts/standing.txt` | The whole prompt: the implement command, away-user rules and the sandbox rule (`@CHANGE@`, `@SANDBOX@`) |
 | `tools/peek.py <run>...` | Progress: elapsed time, tags, last commits, the orchestrator's last messages |
 | `tools/runstats.py <run>...` | Numbers per run |
 | `tools/scan.py <run>...` | Leads for the isolation audit (outside paths, network commands), written to `analysis/` |
@@ -40,11 +37,11 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
 2. **Set up one sandbox per variant:**
    ```sh
    F=/path/to/kentra-rpir/evals; export EVAL_ROOT=~/kentra-rpir-evals
-   CHECK="./gradlew check" sh $F/setup.sh v1 ~/code/<project> <commit> rpir/changes/<change> plans/plan7.yaml check 4
-   CHECK="./gradlew check" CONFORMANCE=0 sh $F/setup.sh v2 ~/code/<project> <commit> rpir/changes/<change> plans/plan7.yaml verifier 4
+   sh $F/setup.sh v1 ~/code/<project> <commit> rpir/changes/<change> plans/plan7.yaml
+   IMPL_MODEL=sonnet sh $F/setup.sh v2 ~/code/<project> <commit> rpir/changes/<change> plans/plan3.yaml
    ```
-   - Arguments: run name, source repo, base commit, change dir, plan file, gate (`verifier` | `check`), review-round cap.
-   - Env: `IMPL_MODEL` (opus), `MAX_VERIFY` (7), `CONFORMANCE` (1), `CHECK` (`sh tests/run.sh`).
+   - Arguments: run name, source repo, base commit, change dir, plan file.
+   - Env: `IMPL_MODEL` (opus).
    - Read `runs/<run>/prompt.txt` once before launching.
    - Scope: if only some milestones are in scope, cut the plan file down. Put the scope in a top comment of the plan, as the out-of-scope note in `history/2026-12-13-state-cli-backlog/plans/plan7.yaml` does.
 
@@ -63,7 +60,7 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
    python3 $F/tools/runstats.py v1 v2 v3
    python3 $F/tools/scan.py v1 v2 v3
    ```
-   Check that both tags exist in every run.
+   Check that every ref you will grade exists in every run.
 
 6. **Blind the trees.** Write a mapping file outside the grade dir, one line per `<run> <tag> <letter>`. Use letters that hint at nothing. Then build and measure:
    ```sh
@@ -85,7 +82,7 @@ Run data (sandboxes, transcripts' outputs, grading trees and reports) lives outs
      "code": "src/main/java under <modules>; tests in src/test/java",
      "build": "Build and test with ./gradlew check (Docker must be running for Testcontainers).",
      "stress": "S1 ...\nS2 ... (written from the spec: concurrency, failure paths, invariants, external systems)",
-     "runs": [{ "run": "v1", "setup": "7-milestone plan, no verifier, orchestrator runs each milestone check, up to 4 review rounds, conformance pass" }]
+     "runs": [{ "run": "v1", "setup": "7-milestone plan, Opus implementer" }]
    }
    ```
    About 47 agents for 6 trees, all on Opus except the Sonnet run audits. It takes about 40 min and about 6.5M subagent tokens. `lenses: {key: prompt}` overrides a lens; `probes` sets the reviews per tree (default 3).

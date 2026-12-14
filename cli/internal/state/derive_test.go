@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -88,6 +89,7 @@ func TestTransitions(t *testing.T) {
 	ok := map[[2]string]bool{
 		{"draft", "agreed"}: true, {"agreed", "planned"}: true, {"planned", "implementing"}: true,
 		{"implementing", "in-review"}: true, {"in-review", "done"}: true,
+		{"implementing", "blocked"}: true, {"blocked", "implementing"}: true,
 	}
 	for _, from := range ChangeStatuses {
 		for _, to := range ChangeStatuses {
@@ -137,8 +139,8 @@ func TestDeriveRunEvents(t *testing.T) {
 		evs   []events.Event
 		check func(State) bool
 	}{
-		{"dropped started", seq(added(2, "a", false), start, lead(6, "l1"), lead(7, "l2"), ev(8, "milestone-dropped", F{"slug": "a"})), func(s State) bool {
-			return len(s.Milestones) == 0 && len(s.Dropped) == 1 && s.Dropped[0] == Dropped{Slug: "a", Lead: "l2", Worktree: "w", Branch: "b"}
+		{"dropped started", seq(added(2, "a", false), start, impl(6, "l1"), impl(7, "l2"), ev(8, "milestone-dropped", F{"slug": "a"})), func(s State) bool {
+			return len(s.Milestones) == 0 && len(s.Dropped) == 1 && s.Dropped[0] == Dropped{Slug: "a", Agent: "l2", Worktree: "w", Branch: "b"}
 		}},
 		{"dropped unstarted", seq(added(2, "a", false), ev(8, "milestone-dropped", F{"slug": "a"})), func(s State) bool {
 			return len(s.Milestones) == 0 && len(s.Dropped) == 0
@@ -155,7 +157,7 @@ func TestDeriveRunEvents(t *testing.T) {
 		{"repo head and done head", seq(ev(2, "repo-added", F{"repo": "r", "integration": "i", "branch": "b", "base": "x"}), ev(3, "repo-head", F{"repo": "r", "head": "h1"}), added(4, "a", true), ev(5, "milestone-done", F{"slug": "a", "head": "h2"})), func(s State) bool {
 			return s.RunStarted && s.Repos["r"].Head == "h2" && s.Repos["r"].Integration == "i"
 		}},
-		{"contractChanged cleared by agent-added", seq(added(2, "a", false), ev(3, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}), ev(4, "milestone-updated", F{"slug": "a"}), lead(5, "l")), func(s State) bool {
+		{"contractChanged cleared by agent-added", seq(added(2, "a", false), ev(3, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}), ev(4, "milestone-updated", F{"slug": "a"}), impl(5, "l")), func(s State) bool {
 			return !s.Milestones["a"].ContractChanged && s.Milestones["a"].Started
 		}},
 		{"contractChanged kept", seq(added(2, "a", false), ev(3, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}), ev(4, "milestone-updated", F{"slug": "a", "contract": "k2"})), func(s State) bool {
@@ -181,10 +183,10 @@ func TestRebuildEqualsIncrementalRun(t *testing.T) {
 	log := seq(
 		added(2, "a", false), added(3, "b", false, "a"), added(4, "c", true),
 		ev(5, "agent-started", F{"id": "l"}),
-		lead(6, "l"),
+		impl(6, "l"),
 		ev(5, "agent-started", F{"id": "l"}),
 		ev(7, "milestone-updated", F{"slug": "a", "contractChanged": true, "contract": "k2"}),
-		outcome(8, "l", "DONE"), verifier(9), outcome(10, "v", "PASS"),
+		outcome(8, "l", "DONE"), ev(9, "milestone-failed", F{"slug": "a", "reason": "r"}), resumed(10, "l", "check"), outcome(10, "l", "DONE"),
 		ev(11, "milestone-blocked", F{"slug": "b", "reason": "r"}),
 		ev(12, "milestone-done", F{"slug": "a"}),
 	)
@@ -255,5 +257,61 @@ func TestWriteSkipsUnchangedState(t *testing.T) {
 	s, _ = Derive([]events.Event{created, ev(2, "status-changed", map[string]any{"status": "planned"})})
 	if err := Write(dir, s); err != nil || calls != 2 {
 		t.Fatalf("changed write: %v, %d hook calls", err, calls)
+	}
+}
+
+func TestNoVerifyingOrPassed(t *testing.T) {
+	for _, st := range MilestoneStatuses {
+		if st == "verifying" || st == "passed" {
+			t.Fatalf("MilestoneStatuses holds %s", st)
+		}
+	}
+	dir := t.TempDir()
+	log := seq(
+		added(2, "a", false),
+		impl(3, "l"),
+		ev(4, "agent-started", F{"id": "l"}),
+		outcome(5, "l", "DONE"),
+		ev(6, "milestone-failed", F{"slug": "a", "reason": "r"}),
+		resumed(7, "l", "check"),
+		outcome(8, "l", "DONE"),
+		ev(9, "milestone-done", F{"slug": "a"}),
+	)
+	for _, e := range log {
+		if _, err := Update(dir, func(State) ([]events.Event, error) { return []events.Event{e}, nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	incremental, err := os.ReadFile(Path(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"verifying", "passed"} {
+		if strings.Contains(string(incremental), w) {
+			t.Fatalf("state.json holds %s:\n%s", w, incremental)
+		}
+	}
+	var raw struct {
+		Milestones map[string]struct {
+			Ms map[string]any `json:"ms"`
+		} `json:"milestones"`
+	}
+	if err := json.Unmarshal(incremental, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw.Milestones["a"].Ms["verifying"]; ok || raw.Milestones["a"].Ms == nil {
+		t.Fatalf("ms: %v", raw.Milestones["a"].Ms)
+	}
+	os.Remove(Path(dir))
+	evs, err := events.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Derive(evs)
+	if err != nil || Write(dir, s) != nil {
+		t.Fatal(err)
+	}
+	if rebuilt, _ := os.ReadFile(Path(dir)); string(rebuilt) != string(incremental) {
+		t.Fatalf("rebuild differs:\n%s\n%s", rebuilt, incremental)
 	}
 }

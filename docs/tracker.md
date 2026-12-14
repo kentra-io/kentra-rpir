@@ -11,7 +11,7 @@ change folder stays the source of truth.
 2. Set `tracker: backlog` in `rpir/config.yaml`.
 3. Run `rpir tracker init` in each repository that holds a board. It runs
    `backlog init` when `backlog/config.yml` is missing, then sets rpir's columns
-   (Backlog, Drafting, Agreed, Planned, Implementing, In review, Done),
+   (Backlog, Drafting, Agreed, Planned, Implementing, Blocked, In review, Done),
    `default_status: Backlog`, `check_active_branches: false` and
    `remote_operations: false`. It commits nothing.
 
@@ -35,9 +35,9 @@ change folder stays the source of truth.
 
 | Task field | From |
 |---|---|
-| Column | status: `draft` Drafting, `agreed` Agreed, `planned` Planned, `implementing` Implementing, `in-review` In review, `done` and `cancelled` Done |
+| Column | status: `draft` Drafting, `agreed` Agreed, `planned` Planned, `implementing` Implementing, `blocked` Blocked, `in-review` In review, `done` and `cancelled` Done |
 | Checklist | one item per milestone, `<slug>: <status>`, checked when the milestone is `done` |
-| Labels | `tier:<tier>`; `waiting:owner` while the status is `in-review` or a milestone is `waiting-on-user`; `cancelled` |
+| Labels | `tier:<tier>`; `waiting:owner` while the status is `in-review` or `blocked`, or a milestone is `waiting-on-user`; `cancelled` |
 | Assignee | the claim's machine label (`claimLabel`), cleared when released |
 
 A change imported at a final status, with no run of its own, has all of its
@@ -54,6 +54,9 @@ They are committed only at stage boundaries, on the board's main checkout:
 - `rpir change status` to `implementing`, `in-review` or `done`, and
   `rpir change cancel`: `rpir tracker commit`, after the change's own commit.
   For a cancel on main with the task on the same board, one commit holds both.
+- `rpir change status` to `blocked` commits the change on its integration
+  branch and pushes nothing; it commits no task file, so the task edit stays
+  live.
 
 Releasing the claim (`rpir claim release`) puts the committed task file back, so
 progress that was never committed does not linger in the board's checkout.

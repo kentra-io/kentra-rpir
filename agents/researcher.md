@@ -93,6 +93,8 @@ ROW
   and `\` as `\\`, and put no line breaks.
 - `subject` is what the claim is about (a library, tool, API or system) with
   the version it holds for; `<name>@unversioned` when no version applies.
+- Append the row once per report. A wake after your hand-back, such as a
+  late notification, needs no new report and no second row.
 
 ## Follow-ups
 
@@ -102,4 +104,5 @@ its Conclusion as your final message. A newer row for the same claim and
 subject supersedes yours.
 
 You are done when the report is at its path with every Conclusion line
-filled, the index row is appended, and your final message is the Conclusion.
+filled, the index row is appended once, none of your Monitors or background
+jobs is still running, and your final message is the Conclusion.

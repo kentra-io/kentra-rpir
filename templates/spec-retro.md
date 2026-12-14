@@ -7,7 +7,7 @@
 
 ## Outcome
 
-<Two or three sentences, from the verifier results, not from impl-report.md.>
+<Two or three sentences, from the orchestrator's check results and the conformance findings, not from impl-report.md.>
 
 ## Planning cost
 
@@ -16,7 +16,7 @@
 | <sid> | before the plan skill | main session | — | <n> | <m.m> min wall |
 | <sid> | before the plan skill | <role> | <n> | <n> | <m.m> min |
 | <sid> | plan stage | main session | — | <n> | <m.m> min wall |
-| <sid> | plan stage | <role: reviewer · full, reviewer · diff, lookup · fact job, spike, researcher, lookup · nested, advisor, workflow, other> | <n> | <n> | <m.m> min |
+| <sid> | plan stage | <role: reviewer · full, reviewer · diff, lookup · fact job, spike, researcher, lookup · nested, spike-reasoner, workflow, other> | <n> | <n> | <m.m> min |
 
 Plan skill loaded at <ref>; work before it is not planning cost. A workflow row's Fresh tokens are followed by the Workflow tool's own count in parentheses. Question rounds: <n> · Status resets: <n> · Reviews: full <n>, diff <n> · Research jobs: fact <n>, premise <n>, survey <n>
 
@@ -30,11 +30,11 @@ Plan skill loaded at <ref>; work before it is not planning cost. A workflow row'
 
 ## Implementation cost
 
-| Milestone | Lead rounds | Implementers | Verify rounds (fresh / resumed) | Waits | Fresh tokens: lead / implementers / verifiers | Wall |
-|---|---|---|---|---|---|---|
-| M<n> <slug> | <n> | <n> | <n> (<n> / <n>) | <n> | <n> / <n> / <n> | <m.m> min |
+| Milestone | Implementers | Iterations | Fresh tokens | Wall |
+|---|---|---|---|---|
+| M<n> <slug> | <n> | <n> | <n> | <m.m> min |
 
-Orchestrator: <n> fresh tokens · <m> min wall. Fresh tokens = input + cache writes + output, each message counted once, in both cost tables. Time in the Planning cost table sums each agent's own span, so agents that overlap count twice. — means not measured.
+Conformance: <n> agents · <n> fresh tokens · <m> min wall. Orchestrator: <n> fresh tokens · <m> min wall. Fresh tokens = input + cache writes + output, each message counted once, in both cost tables. Time in the Planning cost table sums each agent's own span, so agents that overlap count twice. — means not measured.
 
 ## Self-report reconciliation
 

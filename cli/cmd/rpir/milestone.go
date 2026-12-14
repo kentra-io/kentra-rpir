@@ -10,20 +10,20 @@ import (
 
 func cmdMilestone(c *ctx, args []string) error {
 	if len(args) == 0 {
-		return usage("want: milestone start|done|block|cleaned ...")
+		return usage("want: milestone start|done|fail|block|cleaned ...")
 	}
 	fs := flag.NewFlagSet("milestone", flag.ContinueOnError)
 	worktree := fs.String("worktree", "", "milestone worktree path")
 	branch := fs.String("branch", "", "milestone branch")
 	base := fs.String("base", "", "base sha")
 	head := fs.String("head", "", "integration head sha")
-	reason := fs.String("reason", "", "why the milestone is blocked")
+	reason := fs.String("reason", "", "why the milestone is blocked or failed")
 	pos, err := parseArgs(fs, args[1:])
 	if err != nil {
 		return err
 	}
 	if len(pos) != 2 {
-		return usage("want: milestone start|done|block|cleaned <change> <slug> [flags]")
+		return usage("want: milestone start|done|fail|block|cleaned <change> <slug> [flags]")
 	}
 	slug := pos[1]
 	var fn func(s state.State) (events.Event, error)
@@ -37,6 +37,8 @@ func cmdMilestone(c *ctx, args []string) error {
 		}
 	case "done":
 		fn = func(s state.State) (events.Event, error) { return rn.DoneMilestone(s, slug, *head) }
+	case "fail":
+		fn = func(s state.State) (events.Event, error) { return rn.FailMilestone(s, slug, *reason) }
 	case "block":
 		if *reason == "" {
 			return usage("milestone block needs --reason")

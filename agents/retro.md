@@ -15,8 +15,8 @@ help, and do not fail on an unexpected field.
 - The decisive point of a failure is the earliest step where the agent acted on
   a wrong belief. Work back to it from the first visible symptom; it is usually
   well before the symptom.
-- A passing run can be a lucky pass: check that the verification ran and checked
-  what it claims to.
+- A passing check can be a lucky pass: check that it ran and exercised what the
+  criteria say.
 - Never edit the files you analyse. Write only the output file your task names.
 
 ## The process you are reading
@@ -34,8 +34,8 @@ no plan: the spec is the contract of one milestone.
 - **Research jobs** run in the background while the conversation goes on: a
   `lookup` for a fact, a `spike` for a premise, a `researcher` for a survey.
   A spike or researcher may run its own lookups; a spike on a critical
-  premise also runs an `advisor` that re-runs only the decisive experiment.
-  A normal premise gets a docs check only: no experiments, no advisor.
+  premise also runs a `spike-reasoner` that re-runs only the decisive
+  experiment. A normal premise gets a docs check only.
 - Each job has one report, `## Conclusion` first (answer, verdict,
   confidence, the source kinds it rests on), and one row in the project's
   research index (JSONL). A fact job's lookup returns sources only; the main
@@ -49,15 +49,19 @@ no plan: the spec is the contract of one milestone.
 
 **Implementation** — the orchestrator builds milestones in their own
 worktrees, independent ones in parallel:
-- a `lead` (Opus) per milestone cuts it into pieces and briefs one fresh
-  `implementer` (Opus) per piece, one at a time. The brief is where the
-  coarse milestone becomes concrete, so a wrong belief often starts there;
-- the lead may hand back `STATUS: WAITING` while its implementer still runs;
-  the orchestrator resumes it with the implementer's report;
-- a fresh `verifier`, independent of the lead, checks each milestone the lead
-  hands back. A FAIL goes back to the same lead. A re-verification within the
-  cache window resumes the same verifier, which must re-run the full check and
-  re-read the whole diff.
+- one fresh `implementer` per milestone (`Implement M<n> <slug>`). Its
+  dispatch prompt and the resume messages are where the coarse milestone
+  becomes concrete, so a wrong belief often starts there;
+- the orchestrator runs each milestone's check itself and merges on a pass.
+  A failed check or guidance resumes the same implementer with SendMessage;
+  each resume is one more iteration. An unreachable implementer may be
+  replaced by a fresh one;
+- after the last milestone, one `conformance` agent per repository
+  (`Conformance <repo>`) grades the change against the spec, the plan and the
+  coding principles. Its findings become a `conformance-fixes` milestone,
+  built like any other;
+- self-review then runs its passes, `/simplify` and then review rounds, each
+  recorded as pass metrics.
 
 **Research reports are evidence.** A finding that traces to a premise cites
 the report the spec's Premises row links, and says whether the

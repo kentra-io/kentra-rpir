@@ -26,7 +26,6 @@ type Repo struct {
 
 type Ms struct {
 	Implementing int64 `json:"implementing"`
-	Verifying    int64 `json:"verifying"`
 	Fixing       int64 `json:"fixing"`
 }
 
@@ -39,8 +38,7 @@ type Milestone struct {
 	Worktree        string   `json:"worktree"`
 	Branch          string   `json:"branch"`
 	Base            string   `json:"base"`
-	LeadRounds      int      `json:"leadRounds"`
-	VerifyRounds    int      `json:"verifyRounds"`
+	Iterations      int      `json:"iterations"`
 	Ms              Ms       `json:"ms"`
 	StartedAt       string   `json:"startedAt"`
 	DoneAt          string   `json:"doneAt"`
@@ -65,9 +63,20 @@ type Agent struct {
 
 type Dropped struct {
 	Slug     string `json:"slug"`
-	Lead     string `json:"lead"`
+	Agent    string `json:"agent"`
 	Worktree string `json:"worktree"`
 	Branch   string `json:"branch"`
+}
+
+type Pass struct {
+	Pass         string         `json:"pass"`
+	Round        int            `json:"round"`
+	Repo         string         `json:"repo"`
+	Found        map[string]int `json:"found"`
+	Fixed        int            `json:"fixed"`
+	Declined     int            `json:"declined"`
+	Open         int            `json:"open"`
+	LinesChanged int            `json:"linesChanged"`
 }
 
 type Claim struct {
@@ -90,6 +99,8 @@ type State struct {
 	UpdatedAt  string               `json:"updatedAt"`
 	Dropped    []Dropped            `json:"dropped"`
 	Claim      *Claim               `json:"claim"`
+	Mode       string               `json:"mode"`
+	Passes     []Pass               `json:"passes"`
 
 	ImportedStatus string `json:"-"`
 	RunStarted     bool   `json:"-"`
@@ -124,6 +135,21 @@ func flag(f map[string]any, k string) bool {
 	return b
 }
 
+func counts(f map[string]any, k string) map[string]int {
+	out := map[string]int{}
+	switch v := f[k].(type) {
+	case map[string]int:
+		for g, n := range v {
+			out[g] = n
+		}
+	case map[string]any:
+		for g := range v {
+			out[g] = num(v, g)
+		}
+	}
+	return out
+}
+
 func strList(f map[string]any, k string) []string {
 	out := []string{}
 	switch v := f[k].(type) {
@@ -140,7 +166,7 @@ func strList(f map[string]any, k string) []string {
 }
 
 // MilestoneStatuses lists every status a milestone can have.
-var MilestoneStatuses = []string{"waiting", "ready", "implementing", "implemented", "verifying", "failed", "fixing", "passed", "done", "blocked", "waiting-on-user"}
+var MilestoneStatuses = []string{"waiting", "ready", "implementing", "implemented", "failed", "fixing", "done", "blocked", "waiting-on-user"}
 
 type track struct {
 	phase  string
@@ -155,6 +181,7 @@ func Derive(evs []events.Event) (State, error) {
 		Milestones: map[string]Milestone{},
 		Agents:     map[string]Agent{},
 		Dropped:    []Dropped{},
+		Passes:     []Pass{},
 	}
 	if len(evs) == 0 || (evs[0].Name != "change-created" && evs[0].Name != "change-imported") {
 		return s, errors.New("event log does not start with change-created or change-imported")
@@ -174,25 +201,20 @@ func Derive(evs []events.Event) (State, error) {
 		switch k.phase {
 		case "implementing":
 			m.Ms.Implementing += d
-		case "verifying":
-			m.Ms.Verifying += d
 		case "fixing":
 			m.Ms.Fixing += d
 		}
 		s.Milestones[slug] = m
 		k.phase, k.since = p, t
 	}
-	running := func(slug, role string, t time.Time) {
+	running := func(slug string, t time.Time) {
 		k := tr[slug]
 		if k == nil {
 			return
 		}
-		switch {
-		case role == "verifier":
-			setPhase(slug, "verifying", t)
-		case k.failed:
+		if k.failed {
 			setPhase(slug, "fixing", t)
-		default:
+		} else {
 			setPhase(slug, "implementing", t)
 		}
 	}
@@ -216,7 +238,25 @@ func Derive(evs []events.Event) (State, error) {
 			s.Tier = str(f, "tier")
 			s.Status = str(f, "status")
 		case "status-changed":
+			if s.Status == "blocked" && str(f, "status") == "implementing" {
+				for slug, m := range s.Milestones {
+					if tr[slug].phase == "blocked" {
+						m.Iterations = 0
+						s.Milestones[slug] = m
+					}
+				}
+			}
 			s.Status = str(f, "status")
+		case "mode-set":
+			s.Mode = str(f, "mode")
+		case "pass-recorded":
+			p := Pass{Pass: str(f, "pass"), Round: num(f, "round"), Repo: str(f, "repo"), Found: counts(f, "found"),
+				Fixed: num(f, "fixed"), Declined: num(f, "declined"), Open: num(f, "open"), LinesChanged: num(f, "linesChanged")}
+			if i := slices.IndexFunc(s.Passes, func(q Pass) bool { return q.Pass == p.Pass && q.Round == p.Round && q.Repo == p.Repo }); i >= 0 {
+				s.Passes[i] = p
+			} else {
+				s.Passes = append(s.Passes, p)
+			}
 		case "step-changed":
 			s.Step = str(f, "step")
 		case "issue-set":
@@ -242,11 +282,8 @@ func Derive(evs []events.Event) (State, error) {
 			if m, ok := s.Milestones[slug]; ok {
 				if m.Started {
 					d := Dropped{Slug: slug, Worktree: m.Worktree, Branch: m.Branch}
-					for _, id := range slices.Backward(m.Agents) {
-						if s.Agents[id].Role == "lead" {
-							d.Lead = id
-							break
-						}
+					if n := len(m.Agents); n > 0 {
+						d.Agent = m.Agents[n-1]
 					}
 					s.Dropped = append(s.Dropped, d)
 				}
@@ -277,6 +314,11 @@ func Derive(evs []events.Event) (State, error) {
 					s.Milestones[slug] = m
 				}
 			}
+		case "milestone-failed":
+			if k := tr[slug]; k != nil && k.phase != "done" {
+				setPhase(slug, "failed", e.At)
+				k.failed = true
+			}
 		case "milestone-blocked":
 			if m, ok := s.Milestones[slug]; ok && tr[slug].phase != "done" {
 				setPhase(slug, "blocked", e.At)
@@ -298,15 +340,27 @@ func Derive(evs []events.Event) (State, error) {
 			}
 			m.ContractChanged, m.Started = false, true
 			s.Milestones[ms] = m
-			running(ms, role, e.At)
+			running(ms, e.At)
 		case "agent-started":
 			id := str(f, "id")
 			if a, ok := s.Agents[id]; ok {
 				a.Rounds++
 				a.StartedAt = stamp(e.At)
 				s.Agents[id] = a
-				running(a.Milestone, a.Role, e.At)
+				running(a.Milestone, e.At)
 			}
+		case "agent-resumed":
+			ms := str(f, "milestone")
+			k := tr[ms]
+			if k == nil || k.phase == "done" {
+				break
+			}
+			m := s.Milestones[ms]
+			m.Iterations++
+			m.BlockedReason = ""
+			s.Milestones[ms] = m
+			k.failed = k.phase == "failed"
+			running(ms, e.At)
 		case "agent-stopped":
 			id := str(f, "id")
 			if a, ok := s.Agents[id]; ok && a.Rounds > 0 {
@@ -325,20 +379,11 @@ func Derive(evs []events.Event) (State, error) {
 			if k == nil {
 				break
 			}
-			next := ""
-			switch {
-			case out == "BLOCKED" || out == "NEEDS_CONTEXT":
-				next = "blocked"
-			case a.Role == "lead" && (out == "DONE" || out == "DONE_WITH_CONCERNS"):
-				next = "implemented"
-			case a.Role == "verifier" && out == "PASS":
-				next = "passed"
-			case a.Role == "verifier" && out == "FAIL":
-				next = "failed"
-				k.failed = true
-			}
-			if next != "" {
-				setPhase(a.Milestone, next, e.At)
+			switch out {
+			case "BLOCKED", "NEEDS_CONTEXT":
+				setPhase(a.Milestone, "blocked", e.At)
+			case "DONE", "DONE_WITH_CONCERNS":
+				setPhase(a.Milestone, "implemented", e.At)
 			}
 		case "claim-taken":
 			s.Claim = &Claim{Label: str(f, "label"), Stage: str(f, "stage"), At: stamp(e.At)}
@@ -349,16 +394,6 @@ func Derive(evs []events.Event) (State, error) {
 		s.UpdatedAt = stamp(e.At)
 	}
 	for slug, m := range s.Milestones {
-		for _, a := range s.Agents {
-			if a.Milestone != slug {
-				continue
-			}
-			if a.Role == "lead" {
-				m.LeadRounds += a.Rounds
-			} else if a.Role == "verifier" {
-				m.VerifyRounds += a.Rounds
-			}
-		}
 		m.Status = tr[slug].phase
 		s.Milestones[slug] = m
 	}
@@ -437,15 +472,18 @@ func Read(dir string) (State, bool, error) {
 	return s, true, nil
 }
 
-var ChangeStatuses = []string{"draft", "agreed", "planned", "implementing", "in-review", "done", "cancelled"}
+var ChangeStatuses = []string{"draft", "agreed", "planned", "implementing", "blocked", "in-review", "done", "cancelled"}
 
-func Allowed(from string) []string {
-	i := slices.Index(ChangeStatuses, from)
-	if i < 0 || from == "done" || from == "cancelled" {
-		return nil
-	}
-	return []string{ChangeStatuses[i+1], "cancelled"}
+var moves = map[string][]string{
+	"draft":        {"agreed", "cancelled"},
+	"agreed":       {"planned", "cancelled"},
+	"planned":      {"implementing", "cancelled"},
+	"implementing": {"in-review", "blocked", "cancelled"},
+	"blocked":      {"implementing", "cancelled"},
+	"in-review":    {"done", "cancelled"},
 }
+
+func Allowed(from string) []string { return moves[from] }
 
 func CanMove(from, to string) bool { return slices.Contains(Allowed(from), to) }
 

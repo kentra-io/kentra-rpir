@@ -1,14 +1,23 @@
 ---
 name: plan
-description: The planning stage of kentra-rpir. Turns an idea, bug or chore into an agreed spec.md and, at the standard tier, an approved coarse plan.yaml, in one session — questions in batches, premises researched in the background, one joint review of spec and plan. Use when starting a change, or to revise its spec or plan.
+description: The planning stage of kentra-rpir. Turns an idea, bug or chore into an agreed spec.md and, at the standard tier, an approved coarse plan.yaml, in one session — questions in batches, premises researched in the background, a fresh review of the spec before it is agreed, and of spec and plan together before the plan is approved. Use when starting a change, or to revise its spec or plan.
 ---
 
 # plan — the planning stage of kentra-rpir
 
 One session writes both documents of a change: `spec.md`, then `plan.yaml`.
 The user decides intent; you draft, research what the change assumes, and
-write it down. Ask the user only about intent, never about facts you can look
-up.
+write it down. The principles below are defaults; the user's explicit
+direction overrides them.
+
+**Decide or ask.** Ask the user only about intent, scope, non-goals,
+accepted risk, a trade-off they would notice in use, or a change to the
+spec; never about facts you can look up. Decide everything else yourself
+and report each call in one plain line, so the user can reverse it.
+
+**Plain words.** Every message to the user explains each internal label (a
+requirement number, a milestone or ticket code, a coined term, an
+environment name) in plain words the first time it uses it.
 
 **`spec.md` is the live state of the conversation.** In the turn the user
 answers, decides or changes their mind, edit the affected section in place,
@@ -31,6 +40,10 @@ goes through step 9. Hands-off never agrees the spec or approves the plan:
 with the user away, carry on past step 6 with the spec still `draft`, write
 the plan (step 7) and run the joint review (step 8), then give the list and
 ask for agreement and approval once the user is back.
+
+**Implementation mode.** When the user asks to switch the change's
+implementation mode, run `rpir change mode <change> standard|handsoff`; this
+session's hands-off mode is separate.
 
 **Where things are:**
 - the config is `rpir/config.yaml` at the project root (defaults:
@@ -66,9 +79,9 @@ runs in the background from the first premise on.
 3. Propose the tier
 4. Research the premises
 5. Write `spec.md`
-6. Agree the spec
+6. Review and agree the spec
 7. Write `plan.yaml`
-8. Joint review
+8. Joint review (standard tier)
 9. Edits and diff reviews
 10. Approve and commit
 
@@ -114,8 +127,8 @@ runs in the background from the first premise on.
     `rpir show <change> --json` reports:
     - `draft`: step 2;
     - `agreed`: step 7 at the standard tier with no `plan.yaml` yet; step 9
-      when `<reviewed>` already holds copies of the documents; otherwise
-      step 8;
+      when `<reviewed>` already holds a copy of every document; otherwise
+      step 8 (at the small tier, step 6's review);
     - `planned`: step 9;
     - `implementing`: Amend during implement.
 - **A new change:** `rpir/changes/<today>-<slug>/`, the slug 2–4 kebab-case
@@ -146,7 +159,16 @@ runs in the background from the first premise on.
 - Ask up to `spec.questionBatch` questions in one message when they do not
   depend on each other's answers. Ask one at a time when an answer changes
   what you ask next.
-- Prefer multiple choice, and put your recommendation first.
+- Fit the format to the questions:
+  - complex questions, or many at once, in prose grouped by topic, each
+    with the context it needs;
+  - short, self-contained ones in Claude Code's question dialog, single or
+    multi-select, your recommendation first;
+  - when resuming, or referring back to earlier questions, restate the open
+    ones in full;
+  - where one recommendation covers several questions, offer it as one
+    proposal naming the choices it makes, rather than a long multi-part
+    batch.
 - Cover the problem, the goals, what is out of scope, and how the user will
   know it works. Then cover what the plan builds on:
   - **Layout:** the directory layout of every new module or component.
@@ -198,7 +220,7 @@ A local checkout as it stands is never the source.
 Load the `kentra-rpir:research` skill once, and queue every premise no
 source states directly as a `premise` job, its question starting
 `critical:` or `normal:`. A critical one gets a spike, with experiments and
-its advisor; a normal one gets a docs check.
+its spike-reasoner; a normal one gets a docs check.
 
 Keep the conversation going while jobs run. On each job's Conclusion,
 update the premise's row:
@@ -209,12 +231,15 @@ update the premise's row:
   research index links the report the index row names. A row states only
   what was tested, and adds `untested: <part>` for each part its report
   names as untested or inferred.
-- A **refuted** premise goes to the user at once: it usually changes the
-  design.
-- A **critical** premise left `unverified` goes to the user as a decision:
-  proceed on it, change the design, or drop the requirement.
-- A **normal** premise left `unverified` goes to the user, who may ask for a
-  spike: re-queue it as `critical:`.
+- A **refuted** premise that changes the design goes to the user at once,
+  with the change it forces. One that changes nothing the user decided: fix
+  the spec yourself and report it in one plain line.
+- A **critical** premise left `unverified` goes to the user as an
+  accepted-risk decision: proceed on it, change the design, or drop the
+  requirement.
+- A **normal** premise left `unverified` is your call: proceed on it, or
+  re-queue it as `critical:` for a spike when it matters. Report the call
+  in one plain line.
 - In hands-off mode, each of these is a `(hands-off)` call: choose among the
   options yourself, queueing the spike when a normal premise matters.
 
@@ -228,13 +253,57 @@ a few lines. Requirements are plain, numbered, testable statements. Layout
 and Abstractions record what step 2 settled. Show the user the spec section
 by section, and adjust as they react.
 
-### 6. Agree the spec
+**No speculative safety nets.** The spec and the plan add no guards, extra
+classes, startup checks, CI checks or gates the need does not require; they
+reuse what exists. Ask the user before adding a safety net.
 
-When the user says the spec is right, make sure Open questions is empty and
+### 6. Review and agree the spec
+
+Before asking the user to agree the spec, have a fresh reviewer read the
+draft. Wait until every critical premise's job has reported, then:
+
+1. Write the planning log, so the reviewer reads the conversation as it is:
+   ```
+   mkdir -p "<reviewed>"
+   sh "${CLAUDE_PLUGIN_ROOT}/scripts/planning-log.sh" --project "$(git rev-parse --show-toplevel)" --change "<change folder>" --out "<reviewed>/planning-log.jsonl"
+   ```
+2. Dispatch one fresh reviewer with the Agent tool, in the foreground:
+   `subagent_type` `roles.reviewer.agent`, `model` `roles.reviewer.model`,
+   `description` `Review <name>`, and the prompt `reviewer-prompt.md` with
+   its slots filled:
+   - `mode`: `full`;
+   - `title`: the spec's title; `tier`: the spec's tier;
+   - `project_root`, `spec`, `research_dir` (`<change>/research`): absolute
+     paths;
+   - `plan`: `none` here; in step 8, the absolute path of `plan.yaml` in
+     backticks;
+   - `planning_log`: `<reviewed>/planning-log.jsonl`;
+   - `constitution`: the absolute path of `constitution/constitution.md`
+     when enabled, else `none`;
+   - `diff_commands`, `decision`: `—`.
+3. Copy `spec.md`, and `plan.yaml` when there is one, into `<reviewed>`:
+   the base for later diff reviews.
+4. Act on the hand-back:
+   - **technical:** apply each fix and each sensible default yourself.
+     Report each in one plain line, and record it: a line in the spec's
+     `<!-- writer-gaps -->` comment, or in a `# writerGaps:` comment block
+     at the end of `plan.yaml`.
+   - **decision:** ask the user only these intent questions, in plain
+     words with their options, explaining every finding, premise or spike
+     id you mention. Then edit the documents in place to match the answers.
+     In hands-off mode, take the option you recommend as a `(hands-off)`
+     call.
+   - **unchecked claims:** queue each new or reopened one as a premise, as in
+     step 4, and read its Conclusion against the documents when it arrives.
+     A claim with a premise id and no reopen is already settled.
+
+Edits made here are reviewed in step 9. Then ask the user to agree the
+spec. When the user says it is right, make sure Open questions is empty and
 no call is still marked `(hands-off)`, and run `rpir change status <change> agreed`. Research may still be running; its outcomes reach the
-spec through step 4 and the review.
+spec through step 4 and the reviews.
 
-**Small tier:** go to step 8 and review the spec alone.
+**Small tier:** this review is the spec's full review. Skip steps 7 and 8
+and go on to step 9.
 
 ### 7. Write `plan.yaml`
 
@@ -268,10 +337,10 @@ only when parallel work or a checkpoint needs it. Most changes need 3–8
 milestones.
 
 **The plan's `description`** settles what milestones share, because each
-milestone's lead otherwise infers its own: file header layout, naming rules,
-which tests need Docker or a real tool, the standard check, and a
-requirement map naming the milestone whose criterion covers each spec
-requirement.
+milestone's implementer otherwise infers its own: file header layout, naming
+rules, which tests need Docker or a real tool, the repository's full check
+(implement runs it at the end), and a requirement map naming the milestone
+whose criterion covers each spec requirement.
 
 **Each milestone holds:**
 - `number`, `slug`, `goal`;
@@ -282,21 +351,29 @@ requirement.
   - **decisions:** the spec's decisions it must follow;
   - **risks:** each with the premise ids it rests on;
 - `deliverables`: every file, and each type it introduces;
-- `contract`: the repo's standard `check`; one criterion per behaviour,
-  named after the test that proves it, at the level of the spec's
-  requirement, or `human:` and what the user checks when no test or command
-  can; and `paths`. When a research report gives a machine-readable
+- `contract`: a `check` sized to the milestone, covering what it does and
+  changes (unit tests only, integration tests within one service without
+  e2e, a link check, whatever fits); one criterion per behaviour, named
+  after the test that proves it, at the level of the spec's requirement;
+  and `paths`. Anything the agent can run (an e2e run, a cross-check, a
+  config change) is a test or command criterion. A criterion is `human:`
+  only for a judgement call or a step needing the user's secrets or
+  authority, and says what the user checks and why the agent cannot. When a research report gives a machine-readable
   worklist (an inventory, a mapping), one criterion runs a script in the
   change folder that checks every entry under the milestone's `paths`: each
   is present at the head, or dropped by a spec line the script quotes. It
   exits 1 listing each miss;
 - `depends-on`: every milestone whose output this one uses. A milestone
   without it is a root and starts at once;
-- `rules`: references only (a skill name or a repo path) to what the lead
-  loads and the verifier grades against. `CLAUDE.md`, `AGENTS.md` and
-  path-scoped `.claude/rules` load by themselves.
+- `rules`: the repository rules that apply to the milestone's files:
+  `.claude/rules` including path-scoped ones (they load only once the agent
+  reads a matching file), skills, and docs that set conventions. References
+  only (a skill name or a repo path), never copied text; `CLAUDE.md` and
+  `AGENTS.md` stay out. The `kentra-rpir:implementer` loads them and the
+  `kentra-rpir:conformance` reviewer grades against them.
 
-No steps and no code: the lead reads the repo and decides how.
+No steps and no code the need does not require: the implementer reads the
+repo and decides how.
 
 **Parallel work:** order in the file creates no edge. Milestones with no
 dependency path between them get non-overlapping `paths`. Shared types,
@@ -318,43 +395,11 @@ narrowing `paths`. Then show the user one line per milestone (number, goal,
 the tests it adds) and the DAG as `milestoned-plan-dag resolve` orders it,
 marking which milestones run in parallel.
 
-### 8. Joint review
+### 8. Joint review (standard tier)
 
-Wait until every critical premise's job has reported, then:
-
-1. Write the planning log, so the reviewer reads the conversation as it is:
-   ```
-   mkdir -p "<reviewed>"
-   sh "${CLAUDE_PLUGIN_ROOT}/scripts/planning-log.sh" --project "$(git rev-parse --show-toplevel)" --change "<change folder>" --out "<reviewed>/planning-log.jsonl"
-   ```
-2. Dispatch one fresh reviewer with the Agent tool, in the foreground:
-   `subagent_type` `roles.reviewer.agent`, `model` `roles.reviewer.model`,
-   `description` `Review <name>`, and the prompt `reviewer-prompt.md` with
-   its slots filled:
-   - `mode`: `full`;
-   - `title`: the spec's title; `tier`: the spec's tier;
-   - `project_root`, `spec`, `research_dir` (`<change>/research`): absolute
-     paths;
-   - `plan`: the absolute path of `plan.yaml` in backticks, or `none (small
-     tier)`;
-   - `planning_log`: `<reviewed>/planning-log.jsonl`;
-   - `constitution`: the absolute path of `constitution/constitution.md`
-     when enabled, else `none`;
-   - `diff_commands`, `decision`: `—`.
-3. Copy `spec.md`, and `plan.yaml` when there is one, into `<reviewed>`:
-   the base for later diff reviews.
-4. Act on the hand-back:
-   - **technical:** apply each fix. Tell the user in one line per fix, and
-     record it: a line in the spec's `<!-- writer-gaps -->` comment, or in a
-     `# writerGaps:` comment block at the end of `plan.yaml`.
-   - **decision:** stop. Ask the user each question with its options, then
-     edit the documents in place to match their answers. In hands-off mode,
-     take the option you recommend as a `(hands-off)` call.
-   - **unchecked claims:** queue each new or reopened one as a premise, as in
-     step 4, and read its Conclusion against the documents when it arrives.
-     A claim with a premise id and no reopen is already settled.
-
-Edits made here are reviewed in step 9.
+Before the user approves the plan, review spec and plan together: run step
+6's review again, its wait included, with `plan` set to the absolute path
+of `plan.yaml`. Edits made here are reviewed in step 9.
 
 ### 9. Edits and diff reviews
 
@@ -365,12 +410,12 @@ Size the review for each edit to a reviewed document:
 | Changes a requirement, goal, non-goal, premise, design decision, layout, abstraction, milestone contract, `paths` or `deliverables`, including an answer to a decision finding | Diff review |
 | Wording, typos, formatting; a technical fix applied as the reviewer wrote it | None. Show the user the diff. |
 
-When unsure, run a diff review. Dispatch a fresh reviewer as in step 8 with
+When unsure, run a diff review. Dispatch a fresh reviewer as in step 6 with
 `mode` `diff`, the `decision` in plain words, and `diff_commands`: one
 `git diff --no-index "<reviewed>/<file>" "<change>/<file>"` per changed
 document (once committed: `git diff <last commit of the file> -- <file>`).
 When it hands back, copy the edited documents into `<reviewed>` again, show
-the user the diff, and act on the hand-back as in step 8: technical fixes,
+the user the diff, and act on the hand-back as in step 6: technical fixes,
 decisions and unchecked claims. An edit made while a diff review runs gets
 its own diff review once that one hands back.
 
@@ -439,8 +484,6 @@ when this stage took it; a `held` claim releases nothing). End with one line:
 | "A normal premise deserves a spike" | A docs check. The user can ask for more. |
 | "I'll read the whole report to be sure" | The Conclusion carries the verdict and what it rests on. |
 | "The user seems happy, so the spec is agreed" | Only the user's explicit agreement leads to `rpir change status <change> agreed`. |
-| "I'll show the lead how, with a code sketch" | The milestone says what and why. The lead reads the repo and decides how. |
+| "I'll show the implementer how, with a code sketch" | The milestone says what and why. The implementer reads the repo and decides how. |
 | "Ten milestones keep each one small" | A milestone is a deliverable a reviewer could merge on its own. Most changes need 3–8. |
-| "`check: go test ./internal/foo/...`" | Use the repo's standard check. A narrowed check hides regressions. |
-| "The reviewer flagged a decision, but I know the answer" | A decision goes to the user; in hands-off mode it is a `(hands-off)` call, listed for the user later. |
 | "Milestone 2 comes after 1 in the file, so it waits for 1" | Order creates no edge. A milestone waits only for what its `depends-on` lists. |

@@ -5,6 +5,11 @@ You are reviewing repository `{{repo}}` of the change "{{title}}" as the reviewe
 give every file tool an absolute path. You only read the code: write no file
 and make no commit; when the reviewer offers to apply fixes, decline.
 
+**Already decided:** these findings were declined in earlier rounds, each with
+its reason. Report one again only with a new concrete case.
+
+{{decided}}
+
 1. **Run the reviewer.** Invoke the skill `{{source}}` with the Skill tool, args
    `{{args}}`, on that worktree. When you were dispatched as the subagent type
    `{{source}}`, review the diff `{{base}}..{{head}}` yourself as that agent,
@@ -16,8 +21,11 @@ and make no commit; when the reviewer offers to apply fixes, decline.
    `| {{source}} | <high, medium or low> | {{repo}}:<path>:<line> | <the finding, one sentence> |`
 
    Use `{{repo}}:<path>` when the finding has no line. Keep the reviewer's own
-   wording and severity, mapped onto high, medium and low. Done when every
-   finding of the report has a row and no row invents one.
+   wording. `high` is the reviewer's top group: Must fix for ponytail-review,
+   Critical where the reviewer has it, every finding of a reviewer without
+   severities; `medium` and `low` take its remaining groups in order. Done
+   when every finding of the report has a row and no row invents one or
+   repeats an already decided one without a new concrete case.
 
 ## When you are done
 

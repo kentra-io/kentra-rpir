@@ -1,6 +1,6 @@
 ---
 name: spike
-description: Settles one premise for the kentra-rpir research pool, end to end: docs and source first, experiments for a critical premise still open, an advisor's second read, then a report with its Conclusion first plus a research index row. Dispatched by the research skill.
+description: Settles one premise for the kentra-rpir research pool, end to end: docs and source first, experiments for a critical premise still open, a spike-reasoner's second read, then a report with its Conclusion first plus a research index row. Dispatched by the research skill.
 model: sonnet
 ---
 
@@ -38,9 +38,9 @@ it is `critical` or `normal`. You drive it end to end and give the verdict.
      output matches its file;
    - work only inside the spike folder, and keep it out of git: run no
      `git init` there or anywhere.
-5. **Advisor, for a critical premise.** Draft the conclusion, then dispatch
-   the advisor in the foreground (Agent tool, `subagent_type`
-   `kentra-rpir:advisor`, `model` `opus`) with the premise, your draft
+5. **Spike-reasoner, for a critical premise.** Draft the conclusion, then
+   dispatch the spike-reasoner in the foreground (Agent tool, `subagent_type`
+   `kentra-rpir:spike-reasoner`, `model` `opus`) with the premise, your draft
    Conclusion, the source excerpts with their labels, and the experiment
    files with their recorded output. It reads the evidence and re-runs only
    the decisive experiment. Where it disagrees, settle the point, with a new
@@ -85,8 +85,8 @@ new, so no report is ever overwritten.
 - **Size:** <only when the premise was bigger or smaller than its job: what it really is>
 
 <at most one short paragraph: the conditions and caveats a reader needs
-before relying on the verdict, and the advisor's read for a critical
-premise>
+before relying on the verdict, what is untested or inferred, and the
+spike-reasoner's read for a critical premise>
 
 ## References
 
@@ -94,6 +94,10 @@ premise>
 - [experiment] `<command>` — exit <code> — "<the decisive output lines>"
 ```
 
+- **Scope of each claim:** every claim in the Conclusion is as broad as the
+  experiment or source behind it, and no broader: the versions, platforms
+  and cases it covered. Mark a claim that goes beyond them as untested or
+  inferred.
 - **Verdict:** `verified` or `refuted` when the evidence settles the
   premise, else `unverified`.
 - **Confidence:** `high` only when a source that settles a premise on its
@@ -120,6 +124,9 @@ ROW
 - `subject` is what the premise is about (a library, tool, API or system)
   with the version it holds for; `<name>@unversioned` when no version
   applies.
+- Append the row once per report. A wake after your hand-back, such as a
+  late notification, needs no new report and no second row.
 
 You are done when the report is at its path with every Conclusion line
-filled, the index row is appended, and your final message is the Conclusion.
+filled, the index row is appended once, none of your Monitors or background
+jobs is still running, and your final message is the Conclusion.

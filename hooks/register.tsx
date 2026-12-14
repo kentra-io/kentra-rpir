@@ -88,10 +88,8 @@ async function openTranscript($: EngineInterface, state: ChangeState, slug: stri
 export function styleOf(status: Status | null): { color?: string; dimColor?: boolean } {
   switch (status) {
     case 'implementing':
-    case 'verifying':
     case 'fixing':
     case 'implemented': return { color: '#5FAFFF' }
-    case 'passed':
     case 'done': return { color: 'success' }
     case 'waiting': return { dimColor: true }
     case 'failed':
@@ -181,7 +179,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         <Text dimColor wrap="truncate-end">
-          {headerLine(state.title || state.change, countByStatus(views), runClock(state, now), width)}
+          {headerLine(state.title || state.change, countByStatus(views), runClock(state, now), width, state.status)}
         </Text>
         {rows.map(row => (
           <Box key={row.key} flexDirection="row">
@@ -214,7 +212,7 @@ export const register: Register = on => {
     const width = Math.max(20, e.props.bodyColumns - 10)
     return (
       <Box flexDirection="row">
-        <Text dimColor wrap="truncate-end">{bandLine(milestonesOf(run.state), views, width)} </Text>
+        <Text dimColor wrap="truncate-end">{bandLine(milestonesOf(run.state), views, width, run.state.status)} </Text>
         <Button
           key="rpir-toggle"
           label="graph"

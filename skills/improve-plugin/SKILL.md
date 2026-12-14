@@ -46,9 +46,13 @@ show:
 - every earlier rejection with its date and reason, and the occurrences since
   the last rejection (`sinceLastRejection`: change, date, severity).
 
-Answer the user's questions on any proposal. Then ask, in plain text rather
-than a question dialog per proposal, for the verdicts on the whole list, and
-record each through
+Answer the user's questions on any proposal. Then ask for the verdicts on
+the whole list, in prose grouped by topic for many or context-heavy
+proposals, in the question dialog for a few short ones. Restate open
+questions in full on resume, and offer one combined recommendation over a
+long batch.
+
+Record each verdict through
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/improvements.mjs" decide --scope plugin --id <id> --verdict accept|reject|defer [--reason <text>]`.
 A reject needs a reason. A proposal the user leaves undecided is recorded as
 defer. `decide` resets the nudge's `lastImproveRun`, so every run calls it at least
@@ -65,7 +69,7 @@ For the accepted classes:
 5. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/improvements.mjs" ship --scope plugin --id <id> --version <new version>`
    for each accepted class.
 
-Pushing and releasing are the user's call.
+Push and release once the user has asked for it, and never unasked.
 
 ## 6. Finish
 

@@ -2,7 +2,9 @@
 # Fails when the plugin's shipped files (skills, agents, templates, workflows,
 # scripts) contain a forbidden term, and when hand-edited state comes back:
 # the old state file name in skills/ and README.md, or a "sets `status: X`"
-# instruction in skills/, docs/process.md and README.md (rpir writes the status).
+# instruction in skills/, docs/process.md and README.md (rpir writes the status),
+# or a removed agent (kentra-rpir:lead, verifier, advisor) in the shipped files,
+# evals/ outside evals/history/, and README.md.
 # Usage: sh tests/check-forbidden.sh [root]
 #   no argument: checks the repo, then self-tests on scratch copies. With a
 #   root: checks only that root. POSIX sh; run from anywhere.
@@ -45,6 +47,7 @@ check_root() { # check_root <root>
 $terms
 EOT
   check_scoped "$1" 'implement-state\.json' skills README.md || rc=1
+  skip='/evals/history/' check_scoped "$1" 'kentra-rpir:(lead|verifier|advisor)([^-a-z]|$)' skills agents templates workflows evals README.md || rc=1
 # shellcheck disable=SC2016 # the backticks are literal text in the string
   check_scoped "$1" '(^|[^a-z])(sets?|edits?|marks?)( the spec.s)? `status: [a-z-]+`' skills docs/process.md README.md || rc=1
   skip='/(cli/internal/tracker/[^:]*|docs/tracker\.md):' check_scoped "$1" "backlog(\.md)?('s)? milestone" skills docs cli hooks || rc=1
@@ -154,6 +157,19 @@ if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "$tmp/oldfile/README.md"; then
   echo "ok   - a planted implement-state.json fails and its file is named"
 else
   echo "FAIL - self-test: planted old state file gave exit $rc: $out"
+  fails=1
+fi
+
+mkdir "$tmp/agent"
+cp -R skills "$tmp/agent/skills"
+target=$(find "$tmp/agent/skills" -type f | head -n 1)
+echo 'Dispatch a kentra-rpir:lead per milestone.' >> "$target"
+out=$(sh "$self" "$tmp/agent" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && echo "$out" | grep -F "$target" | grep -qF 'kentra-rpir:(lead'; then
+  echo "ok   - a planted kentra-rpir:lead fails and names the term"
+else
+  echo "FAIL - self-test: planted kentra-rpir:lead gave exit $rc: $out"
   fails=1
 fi
 

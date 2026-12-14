@@ -34,10 +34,8 @@ func TestManualMilestone(t *testing.T) {
 	if s := showJSON(t, work); s.Milestones["review"].Status != "waiting" || !s.Milestones["review"].Manual {
 		t.Fatalf("review: %+v", s.Milestones["review"])
 	}
-	mustRun(t, work, "agent", "add", testChange, "alpha", "L", "--role", "lead")
+	mustRun(t, work, "agent", "add", testChange, "alpha", "L", "--role", "implementer")
 	mustRun(t, work, "agent", "outcome", testChange, "L", "DONE")
-	mustRun(t, work, "agent", "add", testChange, "alpha", "V", "--role", "verifier")
-	mustRun(t, work, "agent", "outcome", testChange, "V", "PASS")
 	mustRun(t, work, "milestone", "done", testChange, "alpha")
 	if st := showJSON(t, work).Milestones["review"].Status; st != "waiting-on-user" {
 		t.Fatalf("status %s", st)

@@ -210,10 +210,8 @@ func TestBacklogTaskFollowsLifecycle(t *testing.T) {
 	rpir(t, work, "change", "status", alpha, "implementing")
 	expect(t, "implementing", only(t, work), "Implementing", 0, 2, tier)
 	for i, m := range []string{"one", "two"} {
-		rpir(t, work, "agent", "add", alpha, m, "L"+m, "--role", "lead")
+		rpir(t, work, "agent", "add", alpha, m, "L"+m, "--role", "implementer")
 		rpir(t, work, "agent", "outcome", alpha, "L"+m, "DONE")
-		rpir(t, work, "agent", "add", alpha, m, "V"+m, "--role", "verifier")
-		rpir(t, work, "agent", "outcome", alpha, "V"+m, "PASS")
 		rpir(t, work, "milestone", "done", alpha, m)
 		expect(t, "milestone "+m, only(t, work), "Implementing", i+1, 2, tier)
 	}
@@ -418,7 +416,7 @@ func TestInitWritesNoAgentFiles(t *testing.T) {
 	}
 	cfg := read(t, filepath.Join(dir, "backlog/config.yml"))
 	for _, want := range []string{
-		`statuses: ["Backlog", "Drafting", "Agreed", "Planned", "Implementing", "In review", "Done"]`,
+		`statuses: ["Backlog", "Drafting", "Agreed", "Planned", "Implementing", "Blocked", "In review", "Done"]`,
 		"check_active_branches: false", "remote_operations: false",
 	} {
 		if !strings.Contains(cfg, want) {
@@ -470,10 +468,8 @@ func reviewed(t *testing.T, work string, n int) {
 	rpir(t, work, "plan", "sync", alpha)
 	rpir(t, work, "change", "status", alpha, "implementing")
 	for _, m := range []string{"one", "two", "three"}[:n] {
-		rpir(t, work, "agent", "add", alpha, m, "L"+m, "--role", "lead")
+		rpir(t, work, "agent", "add", alpha, m, "L"+m, "--role", "implementer")
 		rpir(t, work, "agent", "outcome", alpha, "L"+m, "DONE")
-		rpir(t, work, "agent", "add", alpha, m, "V"+m, "--role", "verifier")
-		rpir(t, work, "agent", "outcome", alpha, "V"+m, "PASS")
 		rpir(t, work, "milestone", "done", alpha, m)
 	}
 }
@@ -554,10 +550,8 @@ func TestReleaseRestoresTaskFile(t *testing.T) {
 	rpir(t, work, "plan", "sync", alpha)
 	rpir(t, work, "claim", "take", alpha, "--stage", "implement")
 	rpir(t, work, "change", "status", alpha, "implementing")
-	rpir(t, work, "agent", "add", alpha, "one", "Lone", "--role", "lead")
+	rpir(t, work, "agent", "add", alpha, "one", "Lone", "--role", "implementer")
 	rpir(t, work, "agent", "outcome", alpha, "Lone", "DONE")
-	rpir(t, work, "agent", "add", alpha, "one", "Vone", "--role", "verifier")
-	rpir(t, work, "agent", "outcome", alpha, "Vone", "PASS")
 	rpir(t, work, "milestone", "done", alpha, "one")
 	file := taskFileOf(t, work)
 	if testtool.Git(t, work, "status", "--porcelain") == "" {
@@ -706,6 +700,24 @@ func TestSyncProjectsInReviewChange(t *testing.T) {
 	rpir(t, work, "tracker", "sync")
 
 	expect(t, "sync", only(t, work), "In review", 2, 3, "tier:standard", "waiting:owner")
+}
+
+func TestBlockedColumn(t *testing.T) {
+	testtool.Require(t, "backlog")
+	testtool.Require(t, "milestoned-plan-dag")
+	testtool.GitEnv(t)
+	work := boardRepo(t, filepath.Join(t.TempDir(), "work"))
+	if cfg := read(t, filepath.Join(work, "backlog/config.yml")); !strings.Contains(cfg, `"Implementing", "Blocked", "In review"`) {
+		t.Fatalf("board statuses:\n%s", cfg)
+	}
+	reviewed(t, work, 1)
+	rpir(t, work, "agent", "add", alpha, "two", "Ltwo", "--role", "implementer")
+	rpir(t, work, "agent", "outcome", alpha, "Ltwo", "BLOCKED")
+	rpir(t, work, "change", "status", alpha, "blocked")
+
+	rpir(t, work, "tracker", "sync")
+
+	expect(t, "sync", only(t, work), "Blocked", 1, 3, "tier:standard", "waiting:owner")
 }
 
 func TestSyncRecreatesOnBranch(t *testing.T) {

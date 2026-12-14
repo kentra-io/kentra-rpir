@@ -23,10 +23,10 @@ import (
 
 const minVersion = "1.57.4"
 
-var columns = []string{"Backlog", "Drafting", "Agreed", "Planned", "Implementing", "In review", "Done"}
+var columns = []string{"Backlog", "Drafting", "Agreed", "Planned", "Implementing", "Blocked", "In review", "Done"}
 
 var columnOf = map[string]string{
-	"draft": "Drafting", "agreed": "Agreed", "planned": "Planned", "implementing": "Implementing",
+	"draft": "Drafting", "agreed": "Agreed", "planned": "Planned", "implementing": "Implementing", "blocked": "Blocked",
 	"in-review": "In review", "done": "Done", "cancelled": "Done",
 }
 
@@ -307,7 +307,7 @@ func Project(root string, s state.State) error {
 		tier = "standard"
 	}
 	labels := []string{"tier:" + tier}
-	waiting := s.Status == "in-review"
+	waiting := s.Status == "in-review" || s.Status == "blocked"
 	for _, m := range s.Milestones {
 		waiting = waiting || m.Status == "waiting-on-user"
 	}

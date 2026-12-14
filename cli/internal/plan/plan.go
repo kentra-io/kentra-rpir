@@ -116,6 +116,13 @@ func fields(m Milestone, contractChanged *bool) map[string]any {
 
 // Sync returns the events that bring the state's milestones in line with the plan; s must come from state.Derive.
 func Sync(s state.State, p Plan) ([]events.Event, error) {
+	if !slices.ContainsFunc(s.Passes, func(x state.Pass) bool { return x.Pass == "conformance" }) {
+		for _, m := range p.Milestones {
+			if m.Slug == "conformance-fixes" || strings.HasPrefix(m.Slug, "conformance-fixes-") {
+				return nil, fmt.Errorf("milestone slug %s is reserved for the conformance fixes and needs a recorded conformance pass", m.Slug)
+			}
+		}
+	}
 	inPlan := map[string]bool{}
 	for _, m := range p.Milestones {
 		inPlan[m.Slug] = true

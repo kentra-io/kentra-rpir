@@ -17,7 +17,7 @@ import (
 
 var version = "dev"
 
-const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|block|cleaned ... | agent add|outcome ... | claim take|release|list ... | tracker init|link|commit|sync ... | hook subagent-start|subagent-stop|post-tool-use"
+const usageLine = "usage: rpir [--version] change create|status|step|cancel|epic|mode ... | show <change> [--json] | list [--json] | state rebuild <change> | plan sync <change> | repo add|head ... | milestone start|done|fail|block|cleaned ... | agent add|outcome|resume ... | pass record ... | claim take|release|list ... | tracker init|link|commit|sync ... | hook subagent-start|subagent-stop|post-tool-use"
 
 type cliErr struct {
 	code int
@@ -96,6 +96,8 @@ func run(args []string) error {
 		fn = cmdMilestone
 	case "agent":
 		fn = cmdAgent
+	case "pass":
+		fn = cmdPass
 	case "claim":
 		fn = cmdClaim
 	case "tracker":

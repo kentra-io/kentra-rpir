@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/claim"
+	"github.com/kentra-io/kentra-rpir/cli/internal/events"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
+	rn "github.com/kentra-io/kentra-rpir/cli/internal/run"
 	"github.com/kentra-io/kentra-rpir/cli/internal/spec"
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
 	"github.com/kentra-io/kentra-rpir/cli/internal/tracker"
@@ -18,7 +20,7 @@ import (
 const specTemplate = `---
 title: %s
 type: feature            # feature | bug | chore | epic
-status: draft            # draft | agreed | planned | implementing | in-review | done | cancelled
+status: draft            # draft | agreed | planned | implementing | blocked | in-review | done | cancelled
 tier: standard           # small | standard
 epic:                    # <repo>#<epic folder>, when the change belongs to an epic
 issue:                   # tracker link, when a tracker is configured
@@ -29,7 +31,7 @@ var steps = []string{"milestones", "report", "self-review"}
 
 func cmdChange(c *ctx, args []string) error {
 	if len(args) == 0 {
-		return usage("want: change create|status|step|cancel|epic")
+		return usage("want: change create|status|step|cancel|epic|mode")
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("change "+sub, flag.ContinueOnError)
@@ -38,7 +40,7 @@ func cmdChange(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"create": 1, "status": 2, "step": 2, "cancel": 1, "epic": 2}[sub]
+	want := map[string]int{"create": 1, "status": 2, "step": 2, "cancel": 1, "epic": 2, "mode": 2}[sub]
 	if want == 0 {
 		return usage("unknown change command %q", sub)
 	}
@@ -52,6 +54,8 @@ func cmdChange(c *ctx, args []string) error {
 	switch sub {
 	case "epic":
 		return c.linkEpic(rel, pos[1])
+	case "mode":
+		return c.update(rel, func(s state.State) (events.Event, error) { return rn.SetMode(s, pos[1]) })
 	case "create":
 		if err := c.create(rel); err != nil {
 			return err
@@ -125,7 +129,7 @@ func (c *ctx) setStatus(rel, to, message string) error {
 	if to == "cancelled" {
 		return c.cancel(rel, message)
 	}
-	boundary := to == "implementing" || to == "in-review" || to == "done"
+	boundary := to == "implementing" || to == "blocked" || to == "in-review" || to == "done"
 	if !boundary || project.Untracked(c.root) {
 		if err := spec.SetStatus(filepath.Join(c.root, rel, "spec.md"), to); err != nil {
 			return fail("%v", err)
@@ -146,15 +150,18 @@ func (c *ctx) setStatus(rel, to, message string) error {
 	if err := claim.CheckHolder(c.root, rel); err != nil {
 		return fail("%v", err)
 	}
-	if err := c.commitIn(wt, rel, slug, to, message); err != nil {
+	push := to != "blocked"
+	if err := c.commitIn(wt, rel, slug, to, message, push); err != nil {
 		return err
 	}
-	c.trackerCommit(rel, message)
+	if push {
+		c.trackerCommit(rel, message)
+	}
 	return nil
 }
 
-// commitIn commits the spec status in the integration worktree, appends the event, then pushes.
-func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
+// commitIn commits the spec status in the integration worktree, appends the event, then pushes when push is set.
+func (c *ctx) commitIn(wt, rel, slug, to, message string, push bool) error {
 	if err := spec.SetStatus(filepath.Join(wt, rel, "spec.md"), to); err != nil {
 		return fail("%v", err)
 	}
@@ -169,7 +176,7 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string) error {
 	if err := c.record(rel, "status-changed", map[string]any{"status": to}); err != nil {
 		return err
 	}
-	if project.HasRemote(c.root) {
+	if push && project.HasRemote(c.root) {
 		if _, err := project.Git(wt, "push", "origin", "rpir/"+slug); err != nil {
 			return fail("committed %s on rpir/%s but the push failed; retry git push origin rpir/%s", to, slug, slug)
 		}
@@ -250,7 +257,7 @@ func (c *ctx) cancel(rel, message string) error {
 			return err
 		}
 		if wt != "" {
-			if err := c.commitIn(wt, rel, slug, "cancelled", message); err != nil {
+			if err := c.commitIn(wt, rel, slug, "cancelled", message, true); err != nil {
 				return err
 			}
 			c.trackerCommit(rel, message)

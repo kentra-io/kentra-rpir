@@ -40,8 +40,8 @@ the sources.
 
 ## Full review
 
-Answer every check. At the small tier there is no plan: answer the S and R
-checks only.
+Answer every check. With no plan (the small tier, or a spec reviewed before
+its plan is written), answer the S and R checks only.
 
 **Spec**
 
@@ -100,9 +100,12 @@ checks only.
 - **P7** Every criterion names the test that proves it, or `human:` and what
   the user checks when no test or command can, and states its outcome in
   full.
-- **P8** `rules` hold references only (skill names or paths), leave out
-  auto-loaded `CLAUDE.md`, `AGENTS.md` and path-scoped `.claude/rules`, and
-  every entry bears on the files of the milestones it applies to.
+- **P8** `rules` list the repository rules that apply to each milestone's
+  files: `.claude/rules` including path-scoped ones (they load only once the
+  agent reads a matching file), skills, and docs that set conventions. They
+  hold references only (skill names or paths), leave out `CLAUDE.md` and
+  `AGENTS.md`, and every entry bears on the files of the milestones it
+  applies to.
 - **P9** The plan builds nothing the spec does not ask for, apart from
   helpers its own criteria run, named as such in a description.
 - **P10** `milestoned-plan-dag validate <plan>` exits 0 (run it).
@@ -135,16 +138,15 @@ touches.
 
 Give every "no" exactly one label:
 
-- **technical** — the writer missed something with one clear answer: a
-  missing interface name, an unpinned version, overlapping paths, a
-  requirement with no criterion. The fix is the exact text to add or change,
-  and where.
-- **decision** — intent is ambiguous, there is a trade-off, or the document
-  conflicts with what the session decided or with the constitution. Only the
-  user can settle it. The fix is a question with 2–3 options, your
-  recommendation first, each option naming the edit it leads to.
-
-When unsure, label it a decision.
+- **decision** — only when it concerns intent, scope, non-goals, accepted
+  risk, a trade-off the user would notice in use, or a change to the spec
+  (including a conflict with what the session decided or with the
+  constitution). The fix is a question in plain words with 2–3 options,
+  your recommendation first, each option naming the edit it leads to.
+- **technical** — everything else: a gap with one clear answer (a missing
+  interface name, an unpinned version, overlapping paths, a requirement with
+  no criterion), and any mechanics with a sensible default. The fix is the
+  exact text to add or change, and where; for mechanics, the default.
 
 ## Unchecked claims
 

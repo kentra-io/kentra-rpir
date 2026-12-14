@@ -37,9 +37,18 @@ show:
 - every earlier rejection with its date and reason, and the occurrences since
   the last rejection (`sinceLastRejection`: change, date, severity).
 
-Answer the user's questions on any proposal. Then ask, in plain text rather
-than a question dialog per proposal, for the verdicts on the whole list, and
-record each through
+Answer the user's questions on any proposal. Then ask for the verdicts on
+the whole list:
+- many proposals, or ones that need context, in prose grouped by topic, each
+  with the context its verdict needs;
+- a few short, self-contained ones in Claude Code's question dialog, single
+  or multi-select;
+- when resuming, or referring back to earlier questions, restate the open
+  ones in full;
+- where one recommendation covers several proposals, offer it as one
+  proposal naming the choices it makes, rather than a long multi-part batch.
+
+Record each verdict through
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/improvements.mjs" decide --scope project --project <project root> --id <id> --verdict accept|reject|defer [--reason <text>]`.
 A reject needs a reason. A proposal the user leaves undecided is recorded as
 defer. `decide` resets the nudge's `lastImproveRun`, so every run calls it at least

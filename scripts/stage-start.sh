@@ -81,7 +81,7 @@ if [ -f "$config" ]; then
   mode=$(awk '
     /^[^ \t#]/ { in_implement = /^implement:/; next }
     in_implement && /^[ \t]+mode:/ {
-      sub(/^[ \t]+mode:[ \t]*/, ""); sub(/[ \t]*#.*$/, ""); gsub(/["\047]/, ""); print; exit
+      sub(/^[ \t]+mode:[ \t]*/, ""); sub(/[ \t\r]*(#.*)?$/, ""); gsub(/["\047]/, ""); print; exit
     }
   ' "$config")
   case $mode in

@@ -163,6 +163,8 @@ printf 'project: mproj\nimplement:\n  mode: "handsoff"\n' > "$mproj/rpir/config.
 out=$(sh "$script" "$mproj" --change "$ch" --stage implement); rc=$?
 checkeq "implement.mode handsoff is accepted: exits 0" "$rc" "0"
 check "implement.mode handsoff is accepted: prints claim: taken" sh -c "printf '%s\n' \"\$1\" | grep -qx 'claim: taken'" _ "$out"
+printf 'project: mproj\nimplement:\n  mode: standard   \r\n' > "$mproj/rpir/config.yaml"
+sh "$script" "$mproj" --change "$ch" --stage implement >/dev/null; checkeq "implement.mode with trailing whitespace is accepted" "$?" "0"
 printf 'project: mproj\nreview:\n  mode: auto\nimplement:\n  maxParallel: 3\n' > "$mproj/rpir/config.yaml"
 sh "$script" "$mproj" >/dev/null; checkeq "mode: outside implement is not read" "$?" "0"
 

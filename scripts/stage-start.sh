@@ -18,11 +18,12 @@
 #
 # Exit 3 when rpir is missing or older than $min_rpir (nothing is written), when the
 # project uses the old layout (.kentra-rpir.yaml or .kentra-rpir/ without
-# rpir/config.yaml; nothing written), when `rpir list` refuses the project (a factory
-# project without tracking), or when the change's claim is not available.
+# rpir/config.yaml; nothing written), when rpir/config.yaml sets an implement.mode other
+# than standard or handsoff (nothing written), when `rpir list` refuses the project (a
+# factory project without tracking), or when the change's claim is not available.
 set -u
 
-min_rpir=0.8.0
+min_rpir=0.9.0
 usage() {
   echo "kentra-rpir: usage: stage-start.sh <project root> [--change <change> --stage <stage>]" >&2
   exit 2
@@ -74,6 +75,19 @@ config="$root/rpir/config.yaml"
 if [ ! -f "$config" ] && { [ -e "$root/.kentra-rpir.yaml" ] || [ -e "$root/.kentra-rpir" ]; }; then
   echo "kentra-rpir: this project uses the old layout; run sh $here/migrate-layout.sh $root and start again"
   exit 3
+fi
+
+if [ -f "$config" ]; then
+  mode=$(awk '
+    /^[^ \t#]/ { in_implement = /^implement:/; next }
+    in_implement && /^[ \t]+mode:/ {
+      sub(/^[ \t]+mode:[ \t]*/, ""); sub(/[ \t\r]*(#.*)?$/, ""); gsub(/["\047]/, ""); print; exit
+    }
+  ' "$config")
+  case $mode in
+    ""|standard|handsoff) ;;
+    *) echo "kentra-rpir: rpir/config.yaml sets implement.mode: $mode; use standard or handsoff"; exit 3 ;;
+  esac
 fi
 
 id=$(basename "$(cd "$root" && pwd)")

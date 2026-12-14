@@ -43,9 +43,9 @@ check "sh check.sh prints ok" test "$(cd "$project" && sh check.sh)" = ok
 spec="$project/rpir/changes/2026-10-16-demo-diamond/spec.md"
 cfg="$project/rpir/config.yaml"
 check "spec is status: planned" grep -qx 'status: planned' "$spec"
-check "Haiku lead" grep -qF 'lead:        { agent: "kentra-rpir:lead",        model: haiku }' "$cfg"
 check "Haiku implementer" grep -qF 'implementer: { agent: "kentra-rpir:implementer", model: haiku }' "$cfg"
-check "Haiku verifier" grep -qF 'model: haiku }' "$cfg"
+check "no lead role" test "$(grep -c 'kentra-rpir:lead' "$cfg")" = 0
+check "no verifier role" test "$(grep -c 'kentra-rpir:verifier' "$cfg")" = 0
 check "no pull request" grep -qF 'openPullRequest: false' "$cfg"
 check "four milestones" test "$(grep -c '^  - number:' "$plan")" = 4
 check "two depend on alpha" test "$(grep -c 'depends-on: \[alpha\]' "$plan")" = 2

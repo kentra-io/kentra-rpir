@@ -3,7 +3,7 @@ export const meta = {
   description: 'Retro of one kentra-rpir change from its session transcripts: pre-pass signals, blind per-milestone readers, synthesis with fault classes, reconciliation of the implementation report, spec-retro.md, and registry recording',
   whenToUse: 'Run by the kentra-rpir complete skill after review',
   phases: [
-    { title: 'Prepass', detail: 'lead, implementer and verifier signals and skeletons from each implement session; planning cost per role, split where the plan skill loads' },
+    { title: 'Prepass', detail: 'implementer and conformance signals and skeletons from each implement session; planning cost per role, split where the plan skill loads' },
     { title: 'Read', detail: 'one blind reader per milestone plus one for the planning sessions; troubled milestones read in full' },
     { title: 'Synthesize', detail: 'merge findings, assign fault classes including PLAN; reconcile the implementation report' },
     { title: 'Write', detail: 'spec-retro.md from the template, with planning cost and a short reconciliation' },
@@ -61,12 +61,11 @@ const milestoneList = args.milestones.map(m => `M${m.number} ${m.slug} — paths
 // 1. Pre-pass
 const sessionDir = s => s.path.replace(/\.jsonl$/, '')
 
-const LAYOUT = dir => `Transcript layout: the session's subagent transcripts, nested ones included, sit flat in ${dir}/subagents/agent-<id>.jsonl. Beside each is agent-<id>.meta.json, e.g. {"agentType":"kentra-rpir:implementer","description":"M2 parser","parentAgentId":"a6e4…","spawnDepth":2,"model":"sonnet"}; parentAgentId is present only for an agent another subagent dispatched. A Workflow-tool run has a journal ${dir}/workflows/<runId>.json (runId like wf_<id>) with keys including workflowName, startTime (epoch milliseconds), durationMs, totalTokens (the Workflow tool's own count), agentCount and status; the run's agents sit in ${dir}/subagents/workflows/<runId>/agent-<id>.jsonl with a .meta.json each, and are part of that run, not listed one by one. An agent resumed with SendMessage (a SendMessage tool_use whose input.to is its id) continues in the same transcript file. An agent's first user message is its dispatch prompt.
+const LAYOUT = dir => `Transcript layout: the session's subagent transcripts, nested ones included, sit flat in ${dir}/subagents/agent-<id>.jsonl. Beside each is agent-<id>.meta.json, e.g. {"agentType":"kentra-rpir:implementer","description":"Implement M2 parser","model":"opus"}; parentAgentId is present only for an agent another subagent dispatched. A Workflow-tool run has a journal ${dir}/workflows/<runId>.json (runId like wf_<id>) with keys including workflowName, startTime (epoch milliseconds), durationMs, totalTokens (the Workflow tool's own count), agentCount and status; the run's agents sit in ${dir}/subagents/workflows/<runId>/agent-<id>.jsonl with a .meta.json each, and are part of that run, not listed one by one. An agent resumed with SendMessage (a SendMessage tool_use whose input.to is its id) continues in the same transcript file. An agent's first user message is its dispatch prompt.
 Roles:
-- lead: description \`Lead M<n> <slug>\`, prompt line 1 "You are leading milestone M<n> \`<slug>\`"; its hand-backs carry STATUS: DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT, BLOCKED or WAITING.
-- verifier: description \`Verify M<n> <slug>\`; a re-verification may instead be a SendMessage resume of the same verifier, whose message starts \`Re-verify M<n>\`; prompt line 1 "You are verifying milestone M<n> \`<slug>\`"; its hand-backs carry VERDICT: PASS or FAIL.
-- implementer: dispatched by a lead (its parentAgentId is the lead's id), description \`M<n> <piece>\`.
-- research job: description \`research <job id>: <report name>\`, agentType ending lookup (fact job), spike (premise) or researcher (survey); a fact job's prompt has no "Report:" line and its report is <research dir>/<report name>.md, written by the main session, while spike and researcher prompts carry a "Report: write it to <path>" line. A lookup or advisor nested in a job has parentAgentId = the job's agent.
+- implementer: dispatched by the main session (no parentAgentId), description \`Implement M<n> <slug>\`, prompt line 1 "You are implementing milestone M<n> \`<slug>\` of the change "<title>"."; its hand-backs carry STATUS: DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED. Each further iteration (a failed milestone check or guidance from the orchestrator) is a SendMessage resume of the same implementer; a fresh \`Implement M<n> <slug>\` dispatch replaces an unreachable one. The orchestrator runs the milestone check itself, in its own transcript. A milestone \`conformance-fixes\` or \`conformance-fixes-<repo>\` is built the same way.
+- conformance: agentType kentra-rpir:conformance, description \`Conformance <repo>\`, prompt line 1 "You are checking the conformance of the change "<title>" in <repo>."; one per repository, after the last milestone.
+- research job: description \`research <job id>: <report name>\`, agentType ending lookup (fact job), spike (premise) or researcher (survey); a fact job's prompt has no "Report:" line and its report is <research dir>/<report name>.md, written by the main session, while spike and researcher prompts carry a "Report: write it to <path>" line. A lookup or spike-reasoner nested in a job has parentAgentId = the job's agent.
 - reviewer: agentType ending reviewer, description \`Review <name>\`; prompt line 1 contains "a full review" or "a diff review".
 - anything else: other.`
 
@@ -80,20 +79,23 @@ const PREPASS_SCHEMA = {
     orchestrator: { type: 'object', properties: { freshTokens: { type: 'number' }, wallMs: { type: 'number' } } },
     milestones: { type: 'array', items: { type: 'object', properties: {
       slug: { type: 'string' },
-      leadRounds: { type: 'number' },
+      iterations: { type: 'number' },
       implementers: { type: 'number' },
-      verifierFails: { type: 'number' },
       writesOutsidePaths: { type: 'array', items: { type: 'string' } },
       testRuns: { type: 'number' },
       errors: { type: 'number' },
       blocked: { type: 'boolean' },
-      verifyRounds: { type: 'number' }, verifyResumes: { type: 'number' }, waits: { type: 'number' }, wallMs: { type: 'number' },
+      wallMs: { type: 'number' },
       agents: { type: 'array', items: { type: 'object', properties: {
-        role: { type: 'string', enum: ['lead', 'implementer', 'verifier', 'other'] },
+        role: { type: 'string', enum: ['implementer', 'other'] },
         id: { type: 'string' }, description: { type: 'string' }, parentId: { type: 'string' }, model: { type: 'string' },
         transcript: { type: 'string' }, freshTokens: { type: 'number' }, agentMs: { type: 'number' },
       }, required: ['role', 'transcript'] } },
-    }, required: ['slug', 'leadRounds', 'implementers', 'verifierFails', 'writesOutsidePaths', 'testRuns', 'errors', 'blocked'] } },
+    }, required: ['slug', 'iterations', 'implementers', 'writesOutsidePaths', 'testRuns', 'errors', 'blocked'] } },
+    conformance: { type: 'array', items: { type: 'object', properties: {
+      id: { type: 'string' }, description: { type: 'string' }, repo: { type: 'string' }, model: { type: 'string' },
+      transcript: { type: 'string' }, freshTokens: { type: 'number' }, agentMs: { type: 'number' },
+    }, required: ['description', 'transcript'] } },
     skeletons: { type: 'array', items: { type: 'object', properties: {
       slug: { type: 'string' },
       events: { type: 'array', items: { type: 'object', properties: { ref: { type: 'string' }, event: { type: 'string' } }, required: ['ref', 'event'] } },
@@ -113,7 +115,7 @@ const PLANNING_SCHEMA = {
       planStage: { type: 'object', properties: { freshTokens: { type: 'number' }, wallMs: { type: 'number' } } },
     } },
     agents: { type: 'array', items: { type: 'object', properties: {
-      role: { type: 'string', enum: ['reviewer', 'lookup', 'spike', 'researcher', 'advisor', 'workflow', 'other'] },
+      role: { type: 'string', enum: ['reviewer', 'lookup', 'spike', 'researcher', 'spike-reasoner', 'workflow', 'other'] },
       runId: { type: 'string' },
       mode: { type: 'string', enum: ['full', 'diff'] },
       job: { type: 'string' }, parentId: { type: 'string' },
@@ -140,16 +142,13 @@ ${LAYOUT(sessionDir(s))}
 Milestones:
 ${milestoneList}
 
-For each milestone, list every lead, implementer and verifier agent of it (role, id, description, parentId, model, transcript path, freshTokens, agentMs) and count:
-- leadRounds: the lead's dispatch plus each SendMessage to it that carries verifier findings, guidance or an answer (passing on an implementer's report after WAITING continues the round)
-- implementers: the implementers its leads dispatched
-- verifyRounds: fresh verifier dispatches plus SendMessage resumes of a verifier; verifyResumes: the resumes among them
-- verifierFails: verifier FAIL verdicts
-- waits: the lead's WAITING hand-backs
-- errors and non-zero exits, and test runs, across all its agents
-Also list files written outside its paths. Mark it blocked when no "Merge M<n>" merge (git merge --no-ff … -m "Merge M<n> …") happened. wallMs runs across its agents' transcripts. ${FRESH_TOKENS} For the orchestrator transcript itself, give orchestrator.freshTokens and orchestrator.wallMs. Record the Claude Code version (the "version" field on transcript lines) and the number of compact_boundary markers.
+For each milestone, list every agent of it (role, id, description, parentId, model, transcript path, freshTokens, agentMs) and count:
+- iterations: the SendMessage resumes of its implementers
+- implementers: its fresh \`Implement M<n> <slug>\` dispatches, a replacement included
+- errors and non-zero exits, and test runs, across its agents and the orchestrator's check runs for it
+Also list files written outside its paths. Mark it blocked when no "Merge M<n>" merge (git merge --no-ff … -m "Merge M<n> …") happened. wallMs runs across its agents' transcripts. ${FRESH_TOKENS} For the orchestrator transcript itself, give orchestrator.freshTokens and orchestrator.wallMs. List every conformance agent in \`conformance\` (id, description, repo, model, transcript path, freshTokens, agentMs). Record the Claude Code version (the "version" field on transcript lines) and the number of compact_boundary markers.
 
-Then write a skeleton timeline per milestone: one event per dispatch, resume, hand-back (with its STATUS or VERDICT), error, retry, user message and merge, each with its ref <file>:<line>.
+Then write a skeleton timeline per milestone: one event per dispatch, resume, hand-back (with its STATUS), orchestrator check run (with its pass or fail), error, retry, user message and merge, each with its ref <file>:<line>.
 
 Use jq and grep through Bash; read leniently and skip lines you cannot parse. You are done when every milestone listed above has counts and a skeleton.`,
     as('prepass', { label: `prepass:${s.id}`, phase: 'Prepass', schema: PREPASS_SCHEMA }))),
@@ -185,22 +184,19 @@ for (const p of prepasses.filter(Boolean)) {
     const prev = signals.get(m.slug)
     signals.set(m.slug, prev ? {
       ...prev,
-      leadRounds: prev.leadRounds + m.leadRounds,
+      iterations: prev.iterations + m.iterations,
       implementers: prev.implementers + m.implementers,
-      verifierFails: prev.verifierFails + m.verifierFails,
       writesOutsidePaths: [...prev.writesOutsidePaths, ...m.writesOutsidePaths],
       testRuns: prev.testRuns + m.testRuns,
       errors: prev.errors + m.errors,
       blocked: prev.blocked && m.blocked,
       agents: [...prev.agents, ...(m.agents || [])],
-      verifyRounds: addCost(prev.verifyRounds, m.verifyRounds),
-      verifyResumes: addCost(prev.verifyResumes, m.verifyResumes),
-      waits: addCost(prev.waits, m.waits),
       wallMs: addCost(prev.wallMs, m.wallMs),
-    } : { ...m, agents: m.agents || [], verifyRounds: addCost(undefined, m.verifyRounds), verifyResumes: addCost(undefined, m.verifyResumes), waits: addCost(undefined, m.waits), wallMs: addCost(undefined, m.wallMs) })
+    } : { ...m, agents: m.agents || [], wallMs: addCost(undefined, m.wallMs) })
   }
   for (const sk of p.skeletons || []) skeletons.set(sk.slug, [...(skeletons.get(sk.slug) || []), ...sk.events])
 }
+const conformanceAgents = prepasses.filter(Boolean).flatMap(p => p.conformance || [])
 const claudeCodeVersion = prepasses.find(p => p?.claudeCodeVersion)?.claudeCodeVersion || args.versions?.claudeCode || 'unknown'
 
 const roleTokens = (agents, role) => (agents || []).filter(a => a.role === role).reduce((t, a) => addCost(t, a.freshTokens), null)
@@ -208,23 +204,27 @@ const roleTokens = (agents, role) => (agents || []).filter(a => a.role === role)
 const implementation = {
   milestones: args.milestones.map(m => {
     const s = signals.get(m.slug) || {}
-    const tokens = { lead: roleTokens(s.agents, 'lead'), implementers: roleTokens(s.agents, 'implementer'), verifiers: roleTokens(s.agents, 'verifier') }
+    const tokens = { implementers: roleTokens(s.agents, 'implementer') }
     return {
-      number: m.number, slug: m.slug, leadRounds: s.leadRounds || 0, implementers: s.implementers || 0,
-      verifyRounds: s.verifyRounds ?? null, verifyResumes: s.verifyResumes ?? null, waits: s.waits ?? null,
-      tokens, freshTokens: addCost(addCost(tokens.lead, tokens.implementers), tokens.verifiers), wallMs: s.wallMs ?? null,
+      number: m.number, slug: m.slug, iterations: s.iterations || 0, implementers: s.implementers || 0,
+      tokens, freshTokens: tokens.implementers, wallMs: s.wallMs ?? null,
     }
   }),
+  conformance: {
+    agents: conformanceAgents.length,
+    freshTokens: conformanceAgents.reduce((t, a) => addCost(t, a.freshTokens), null),
+    wallMs: conformanceAgents.reduce((t, a) => addCost(t, a.agentMs), null),
+  },
   orchestrator: prepasses.filter(Boolean).reduce((o, p) => ({
     freshTokens: addCost(o.freshTokens, p.orchestrator?.freshTokens),
     wallMs: addCost(o.wallMs, p.orchestrator?.wallMs),
   }), { freshTokens: null, wallMs: null }),
 }
 
-const troubled = s => !s || s.blocked || s.leadRounds > 1 || s.verifierFails > 0 || s.errors > 0 || s.writesOutsidePaths.length > 0 || s.testRuns === 0
+const troubled = s => !s || s.blocked || s.iterations > 1 || s.errors > 0 || s.writesOutsidePaths.length > 0 || s.testRuns === 0
 
 const PARTS = ['before plan', 'plan stage']
-const ROLE_LABELS = ['reviewer · full', 'reviewer · diff', 'lookup · fact job', 'lookup · nested', 'spike', 'researcher', 'advisor', 'workflow', 'other']
+const ROLE_LABELS = ['reviewer · full', 'reviewer · diff', 'lookup · fact job', 'lookup · nested', 'spike', 'researcher', 'spike-reasoner', 'workflow', 'other']
 const roleLabel = a => a.role === 'reviewer' ? (a.mode === 'diff' ? 'reviewer · diff' : 'reviewer · full')
   : a.role === 'workflow' ? 'workflow'
   : a.role === 'lookup' ? (a.parentId ? 'lookup · nested' : 'lookup · fact job')
@@ -256,7 +256,7 @@ const planning = planningPrepasses.map((p, i) => p && { p, s: planningSessions[i
 })
 
 const models = [...new Set([
-  ...[...prepasses, ...planningPrepasses].filter(Boolean).flatMap(p => [...(p.milestones || []).flatMap(m => m.agents || []), ...(p.agents || [])]).filter(a => a.model).map(a => `${a.role}: ${a.model}`),
+  ...[...prepasses, ...planningPrepasses].filter(Boolean).flatMap(p => [...(p.milestones || []).flatMap(m => m.agents || []), ...(p.conformance || []).map(a => ({ ...a, role: 'conformance' })), ...(p.agents || [])]).filter(a => a.model).map(a => `${a.role}: ${a.model}`),
   ...Object.entries(roles).map(([k, v]) => `retro ${k}: ${v.model}`),
 ])].join(', ')
 const implementationJson = JSON.stringify(implementation)
@@ -307,7 +307,7 @@ ${FINDINGS_FACTS}
 Look for:
 - work before the plan skill that belonged in the stage, or was wasted
 - Workflow-tool runs before the plan skill and what they cost
-- research sized wrong; research re-run though the index held a settled row at the same version; experiments or an advisor on a normal premise
+- research sized wrong; research re-run though the index held a settled row at the same version; experiments or a spike-reasoner on a normal premise
 - a spec Premises row that disagrees with its report's Conclusion; a Conclusion resting only on a vendor benchmark or secondary summary; a refuted or unverified premise not taken to the user
 - a gap the joint review should have caught; a substantive edit with no diff review
 - status resets; questions the user had to ask
@@ -343,8 +343,8 @@ ${FINDINGS_FACTS}
 ${args.planningLog ? `- the planning log, when a finding may trace back to the spec or plan: ${args.planningLog}` : ''}
 
 ${mode === 'full'
-      ? `Read the transcripts in full. Read the lead's briefs and its review of each hand-back; a wrong belief often starts in a brief. Write the timeline. For every failure, retry or deviation, find the decisive point: the earliest step where an agent acted on a wrong belief, working back from the first visible symptom. When a finding traces to a premise, cite the research report the spec's Premises row links${args.research?.dir ? ` (reports are in ${args.research.dir})` : ''}.`
-      : 'The signals look clean. Read the skeleton, the diff and the verifier\'s transcript; confirm the verification ran the named tests and checked what the criteria say. A passing run can still be a lucky pass. Read in full only if something does not add up.'}
+      ? `Read the transcripts in full. Read the implementer's dispatch prompt and each SendMessage resume message to it; a wrong belief often starts there. Write the timeline. For every failure, retry or deviation, find the decisive point: the earliest step where an agent acted on a wrong belief, working back from the first visible symptom. When a finding traces to a premise, cite the research report the spec's Premises row links${args.research?.dir ? ` (reports are in ${args.research.dir})` : ''}.`
+      : `The signals look clean. Read the skeleton, the diff and the orchestrator's check output for this milestone in ${implSessions.map(x => x.path).join(', ') || 'the orchestrator transcript'}; confirm the check ran the named tests and the diff does what the criteria say. A passing check can still be a lucky pass. Read in full only if something does not add up.`}
 
 Every claim cites <file>:<line> and a short verbatim quote. Note what went well. You are done when the timeline is written and every finding has evidence.`,
       as('reader', { label: `read:${m.slug}`, phase: 'Read', schema: READ_SCHEMA }))
@@ -411,7 +411,8 @@ Merge the blind readers' findings for the change in ${args.changeDir} into one l
 For each, say how the action made sense to the agent at the time, given what was in its context. Ask how, not why.
 Give each finding a scope: \`plugin\` when the fix belongs in a kentra-rpir skill, agent, workflow, template or script; \`project\` when it belongs in the project's own files (AGENTS.md, conventions, CI, config, code).
 Give each finding its cost: \`count\` is its instances within this change; \`wallMinutes\`, \`tokens\` (fresh tokens) and \`userInterventions\` are what it cost, estimated from the readers' evidence and the cost JSON, 0 when not measurable.
-Write the outcome in two or three sentences from the verifier results in the readers' evidence — not from any report.
+Write the outcome in two or three sentences from the orchestrator's check results in the readers' evidence and the conformance findings in the conformance transcripts — not from any report.
+Conformance transcripts, to read for their findings: ${conformanceAgents.length ? conformanceAgents.map(a => `${a.description}: ${a.transcript}`).join(', ') : 'none found'}.
 
 Self-review and Review findings in ${args.implReport}:
 ${findingRows || '(none recorded)'}
@@ -430,7 +431,7 @@ Check every claim in the implementation report ${args.implReport} against the bl
 
 Readers' output (JSON): ${readsJson}
 Implementation counts from the pre-pass (JSON): ${implementationJson}
-The report's Milestones table claims lead rounds, implementers and verify rounds (fresh / resumed) per milestone; the counts above are the pre-pass counts. Check those claims against them.
+The report's Milestones table is \`| # | Slug | Outcome | Iterations | Merge commit |\`, Outcome being merged, blocked or dropped. Check its Iterations column against the pre-pass iterations above.
 
 You are done when every claim in the report has a verdict.`,
     as('retro', { label: 'reconcile', phase: 'Synthesize', schema: RECON_SCHEMA })),

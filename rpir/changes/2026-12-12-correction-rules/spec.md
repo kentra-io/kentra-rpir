@@ -1,7 +1,7 @@
 ---
 title: Working principles from user corrections
 type: feature            # feature | bug | chore
-status: planned            # draft | agreed | planned | implementing | in-review | done
+status: implementing       # draft | agreed | planned | implementing | in-review | done
 tier: standard           # small | standard — proposed by the planning session, confirmed by the user
 issue:
 planningLog: planning-log.jsonl   # the trimmed planning session, written when the plan is approved

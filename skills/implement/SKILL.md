@@ -327,8 +327,9 @@ Once every milestone is merged:
    - `prompt`: `conformance-prompt.md` filled, its first line kept verbatim:
      You are checking the conformance of the change "<title>" in <repo>.
      Its slots: `worktree` and `branch` the repository's integration
-     worktree and branch; `spec` and `plan` their absolute paths there;
-     `base` and `head` from `rpir show`'s `repos`; `merges` each milestone's
+     worktree and branch; `spec` and `plan` their absolute paths in the
+     project root's integration worktree (in untracked mode, or when the
+     project root is not a git repository, in the main checkout); `base` and `head` from `rpir show`'s `repos`; `merges` each milestone's
      `M<n> <mslug> <merge sha>`; `coding_principles` the coding principles
      path; `full_check` the repository's full check, named explicitly.
 2. **Record the pass.** For each repository, run

@@ -108,7 +108,8 @@ description: |
     description `Conformance <repo>` and prompt line 1 "You are checking
     the conformance of the change "<title>" in <repo>." It reads `spec.md`,
     `plan.yaml`, the repository's base..head with each milestone's merge
-    commit, and the coding principles path. Its hand-back has lines
+    commit, and the coding principles path (the same one the implementer
+    gets). Its hand-back has lines
     `CHECK:` (the repository's full check, passed or failed), `FINDINGS:`
     then one line per finding `C<n> | <group> | <repo>:<path>:<line> | <text>`
     or `FINDINGS: none`, and `HUMAN:` then one line per `human:` criterion
@@ -748,10 +749,10 @@ milestones:
           given: the template
           when: the command runs
           then: it exits 0, and the Milestones table header is the plan description's (requirement 28)
-        - name: 'sh: grep -q "rpir/coding-principles.md" skills/implement/SKILL.md'
+        - name: 'sh: grep -qE "rpir/coding-principles\.md.*docs/coding-principles\.md|docs/coding-principles\.md.*rpir/coding-principles\.md" skills/implement/SKILL.md'
           given: the milestone's head
           when: the command runs
-          then: it exits 0, and the line names the plugin's file as the fallback (requirement 26)
+          then: it exits 0 (requirement 26)
         - name: 'human: gate and end verification'
           given: skills/implement/SKILL.md
           when: the user reads it

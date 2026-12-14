@@ -324,7 +324,8 @@ what the verifier graded per milestone: the repository's full check,
     implementer builds by and the conformance reviewer grades against; both
     load it, from the path the implement skill resolves under the plugin
     root and passes in the dispatch prompt. A project replaces it with its
-    own `rpir/coding-principles.md`: when that file exists, the implement
+    own `rpir/coding-principles.md` in the project root, beside
+    `rpir/config.yaml` (for every repository of the change): when that file exists, the implement
     skill passes its path instead, and the plugin's file is not loaded
     (the user, 2026-12-14). Each principle is one or two lines and yields to the
     repository's own conventions. Inventory, wording later:
@@ -388,8 +389,9 @@ and `pass record`. The plugin goes to 0.9.0, and stage-start requires
   further iteration; replaces the lead.
 - **Implementation mode:** `standard` (7 iterations) or `handsoff` (20).
 - **Conformance reviewer:** run once by implement after the last
-  milestone, graded against the spec, the plan and
-  `docs/coding-principles.md`, not the audit's general code quality. Reads
+  milestone, graded against the spec, the plan and the coding principles
+  (the project's `rpir/coding-principles.md` when it exists, else the
+  plugin's `docs/coding-principles.md`), not the audit's general code quality. Reads
   `spec.md`, `plan.yaml` and each repository's base..head with each
   milestone's merge commit; runs once per repository; its findings make
   the fix milestone's contract.
@@ -420,7 +422,8 @@ and `pass record`. The plugin goes to 0.9.0, and stage-start requires
   taken: a pass inside self-review (its fixes would skip the milestone
   gate); a `selfReview.reviewers` entry (a project list could drop it);
   folding conformance into the audit's prompt (mixes two jobs, bends a
-  third-party skill). The coding principles are the plugin's own rules,
+  third-party skill). The coding principles (the plugin's, or the
+  project's replacement) are kentra-rpir's rules,
   graded like a milestone's `rules`, so grading them is still conformance.
 - **Conformance has no `roles` entry:** implement always dispatches
   `kentra-rpir:conformance`, whose model is set in its agent definition.

@@ -30,10 +30,13 @@ founder:
   spec and plan, built milestone by milestone.
 - **One independent check per judgement.** One fresh reviewer reads spec and
   plan together before you approve, and a diff review follows each edit of
-  substance. An advisor checks a spike's conclusion on a critical premise.
-- **Milestone leads.** Milestones from the plan's DAG run in parallel git
-  worktrees. An Opus lead per milestone turns it into briefs for fresh Opus
-  implementers, and a fresh verifier checks each milestone before it merges.
+  substance. A spike-reasoner checks a spike's conclusion on a critical premise.
+- **One implementer per milestone.** Milestones from the plan's DAG run in
+  parallel git worktrees. An Opus implementer builds each milestone end to end,
+  the orchestrator runs the milestone's check before it merges, and one
+  conformance pass per repository grades the whole change at the end. The
+  implementation mode sets how many iterations a milestone gets: `standard`
+  asks you after 7, `handsoff` blocks the milestone after 20 and goes on.
 - **The process records itself.** The planning sessions are kept as a trimmed,
   redacted log in the change folder; the retro reads every session's transcript,
   not the agents' account of their work.
@@ -57,7 +60,7 @@ kentra-io/tap/milestoned-plan-dag`) and `jq` 1.6 or later. `node` 18 or later is
 optional: without it the findings are not recorded, and the nudge and the
 `improve` skills do nothing.
 
-The stages need the `rpir` CLI 0.8.0 or later on PATH (`brew install
+The stages need the `rpir` CLI 0.9.0 or later on PATH (`brew install
 kentra-io/tap/rpir`, `brew upgrade kentra-io/tap/rpir`); a stage stops with the
 install line otherwise. `rpir` writes all of a change's state.
 
@@ -102,9 +105,15 @@ three questions: the issue tracker, whether to read a constitution, and whether
 `rpir/` and every stage then works untracked). Missing keys take the defaults in
 [`templates/config.yaml`](templates/config.yaml): the agent and model per role,
 the question batch size, the research pool's limits, the standalone switch, the
-number of milestones in progress at once, the verifier's cache window, the
-worktree location, and the `audit`. [`docs/process.md`](docs/process.md#rpirconfigyaml)
+implementation mode (`implement.mode`), the number of milestones in progress at
+once, the worktree location, the self-review rounds (`selfReview.rounds`) and
+reviewers, and the `audit`. [`docs/process.md`](docs/process.md#rpirconfigyaml)
 explains every key.
+
+**Coding principles.** The implementer builds by, and the conformance agent
+grades against, the plugin's [`docs/coding-principles.md`](docs/coding-principles.md).
+A project's own `rpir/coding-principles.md`, beside `rpir/config.yaml`, replaces
+it for every repository of the change.
 
 **User.** The first stage run on a machine asks five questions in one message and
 writes `${XDG_CONFIG_HOME:-~/.config}/kentra-rpir/config.yaml` from
@@ -117,7 +126,8 @@ describes the keys.
 
 **Audit.** Set `audit: { skill: ponytail:ponytail-audit, args: "" }` in
 `rpir/config.yaml` or the user config, and self-review runs that skill on each
-repository when `/kentra-rpir:implement` finishes: it is the default entry of
+repository when `/kentra-rpir:implement` finishes, after a `/simplify` pass, for
+up to `selfReview.rounds` rounds: it is the default entry of
 `selfReview.reviewers`. List more reviewers, each `{ skill | agent, args }`, under
 `selfReview.reviewers` in `rpir/config.yaml`. Self-review fixes or declines
 each finding and records it in `impl-report.md`.
@@ -133,39 +143,41 @@ milestone.
   milestones that depend on it. A box that the pane is too narrow to
   draw every lane for says `+N edges` in its header, and every box
   lists its dependencies as `needs M<a>, M<b>`.
-- **Each box** shows `M<n> <slug>`, the goal, the status,
-  `impl <time> · verify <time>` (the lead's time and the verifiers'),
-  the attempts (lead rounds) and verify rounds when there is more
-  than one, the wall-clock time once merged, and the tool call the
-  milestone's lead or verifier is running right now. The
-  status is one of waiting, ready, implementing, implemented,
-  verifying, verified, failed, fixing, passed, merged or stuck.
-  `implementing`, `verifying` and `fixing` mean the milestone's lead
-  or verifier is running, and only then do the times count. A lead
-  that handed back `WAITING` keeps its milestone `implementing`
-  until it is resumed with its implementer's report. Four
-  statuses mean the milestone waits for the orchestrator, and the box
-  says what for: `implemented · awaiting verify`,
-  `verified · awaiting verdict`, `passed · awaiting merge` and
-  `failed · awaiting fix`. `stuck` means the lead reported
-  `BLOCKED` or `NEEDS_CONTEXT`, and a person needs to look.
-- **Colours.** Boxes with a running subagent, or that are implemented
-  or verified, are light blue, passed and merged boxes are green,
-  waiting boxes (not yet ready) are grey, ready boxes take the
-  theme's default text colour, a failed box is orange (the theme's
-  warning colour) and a stuck box is red.
+- **Each box** shows `M<n> <slug>`, the goal (after the repository
+  in a multi-repository plan), the status, and once the milestone has
+  started `impl <time> · fix <time> · iterations <n>`: the
+  implementer's time implementing and fixing, and how many times it
+  was resumed. A done box adds `wall <time>`, and a box whose
+  implementer is running shows the tool call it is making right now.
+  The status is one of waiting, ready, implementing, implemented,
+  failed, fixing, done, blocked or waiting on user. `implementing`
+  and `fixing` mean the implementer is running, and only then do the
+  times count. Two statuses mean the milestone waits for the
+  orchestrator, and the box says what for:
+  `implemented · awaiting check` and `failed · awaiting fix`.
+  `blocked` means the milestone reached its iteration limit or its
+  implementer handed back `BLOCKED` or `NEEDS_CONTEXT`; `waiting on
+  user` is a manual milestone that waits for you.
+- **Colours.** Implementing, fixing and implemented boxes are light
+  blue, done boxes are green, waiting boxes (not yet ready) are grey,
+  ready boxes take the theme's default text colour, failed and
+  waiting-on-user boxes are orange (the theme's warning colour) and a
+  blocked box is red.
 - **The pane header** shows the change's title, a count per status
   and the run's elapsed time. When no subagent is running it shows
   the time up to the last agent's end followed by `· idle`, and once
-  every milestone is merged it ends `· done` instead.
+  every milestone is done it ends `· done` instead. While the change
+  is blocked, it ends `· blocked`.
 
 While a run is tracked, a one-line band above the prompt summarises
-it: the merged count, then each milestone whose subagent is running
-or that waits for the orchestrator, with its status, ending with
-`· idle` when nothing runs (for example
-`rpir: 1 merged · M2 verifying · M3 implemented`, or
-`rpir: 1 merged · M2 implemented · idle`). You can follow the run
-there in a terminal too narrow for the pane.
+it: the done count, then each milestone that is implementing or
+fixing, or that waits for the orchestrator or for you, with its
+status, then `· idle` when no milestone is implementing or fixing,
+and `· blocked` while the change is blocked (for example
+`rpir: 1 done · M2 fixing · M3 implemented`,
+`rpir: 1 done · M2 implemented · idle`, or
+`rpir: 2 done · M3 blocked · idle · blocked`). You can follow the
+run there in a terminal too narrow for the pane.
 
 **Opening and closing.** The pane opens by itself on the first
 milestone dispatch when Claude Code runs in the fullscreen terminal
@@ -177,22 +189,21 @@ reopen it and it shows the current state.
 **Trying it.** `sh tests/demo/run-demo.sh` from this checkout builds
 a throwaway git repository with a four-milestone diamond plan (M1,
 then M2 and M3 in parallel, then M4, each sleeping 30 seconds and
-writing one dummy file), Haiku leads, implementers and
-verifiers, and a bare `origin` beside it, in a new temporary
+writing one dummy file), Haiku implementers, and a bare `origin` beside it, in a new temporary
 directory (or in `<dir>` with `sh tests/demo/run-demo.sh <dir>`; the
 repository goes in `<dir>/project`). It then starts
 `/kentra-rpir:implement` there with this checkout's plugin
 (`claude --plugin-dir`), so the pane runs this branch's code. Run it
 in the fullscreen layout at 144 columns or wider and answer the
 skill's confirmation prompt: the boxes move through implementing,
-implemented, verifying, passed and merged, and the header ends
+implemented and done, and the header ends
 `· done`. `--print-only` builds the repository and prints its path
 and the command without starting Claude Code. The run spends model
 tokens.
 
 **Keys in the pane.** Up and Down select the previous or next box,
-Enter opens the transcript of the selected milestone's lead or
-verifier (the running one, or else the most recent one), and `ctrl+x x` closes the
+Enter opens the transcript of the selected milestone's implementer
+(the running one, or else the most recent one), and `ctrl+x x` closes the
 pane. PageUp, PageDown, Home, End and the mouse wheel scroll.
 
 **Optional hotkey.** A plugin cannot add a chord of its own, so the

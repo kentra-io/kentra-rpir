@@ -9,6 +9,11 @@ The user reviews the code; you present the change, fix what they ask for and
 record each correction. The change stays `in-review`: `/kentra-rpir:complete`
 closes it.
 
+**Plain words:** in every message to the user, explain each internal label
+in plain words the first time it appears: requirement numbers, milestone
+codes, finding ids, coined terms and environment names, as in "M3 (the
+milestone that built the agents)".
+
 **Where things are:**
 - the config is `rpir/config.yaml` (defaults:
   `${CLAUDE_PLUGIN_ROOT}/templates/config.yaml`);
@@ -68,23 +73,23 @@ Present the change:
   `git -C <integration worktree> diff --stat <base>...<branch>`;
 - one line per milestone: its outcome, and what it added;
 - the `## Self-review` findings and their resolutions;
-- the verifier findings and concerns from `impl-report.md`, plan adjustments,
-  and blocked milestones;
-- anything in the report that needs the user's decision.
+- the `## Conformance` findings and their resolutions, and the implementers'
+  concerns from the per-milestone notes;
+- plan adjustments and blocked milestones;
+- anything in the report that needs the user's decision;
+- each `human:` criterion of the `## Human criteria` table: ask the user to
+  check it, and write their answer in its "the user's answer" column. A
+  criterion the user rejects is a correction: fix it and record it as below.
 
 Fix what the user asks for on the integration branch of the repository the
 code belongs to (its Repositories row):
 
 - **A small fix:** make it yourself.
-- **Anything bigger:** build it as the implement stage builds a milestone.
-  Dispatch a fresh lead in a new milestone worktree from that repository's
-  integration head, with the user's request as `guidance`, numbered and named after the
-  milestone whose code it changes. Then the lead's hand-backs, a fresh
-  verifier and the merge: steps 2 to 5 of
-  `${CLAUDE_PLUGIN_ROOT}/skills/implement/SKILL.md`, leaving out their `rpir`
-  calls (the fix milestone is not in the plan). At the `small` tier,
-  build the milestone's fields as "Small tier" there says. Keep agent ids and
-  hand-back times in your own log.
+- **Anything bigger:** build it as a larger fix in section `4. Fixes` of
+  `${CLAUDE_PLUGIN_ROOT}/skills/self-review/SKILL.md`, with the user's request
+  as `guidance`: a fresh `kentra-rpir:implementer`, its check run by you as
+  the gate, and the merge on a pass. Keep agent ids and hand-back times in
+  your own log.
 
 Run the check after each fix: the plan's, or at the `small` tier the repo's
 standard check.
@@ -105,12 +110,14 @@ Done when every correction the user asked for has a row with a resolution.
 
 ## 4. Finish
 
-When the user says the review is done and every correction has its row:
+When the user says the review is done, every correction has its row and
+every `human:` criterion has the user's answer:
 
 1. For each repository in the Repositories table, push its integration branch
    when fixes added commits and `implement.push` is true; its pull request,
    if any, takes the new commits.
-2. Leave the `## Review` rows uncommitted in the integration worktree:
+2. Leave the `## Review` rows and the user's answers in `## Human criteria`
+   uncommitted in the integration worktree:
    complete commits them with the status.
 3. **Release the claim, the last step.** When stage-start printed
    `claim: taken`, run `rpir claim release <change>`. A stage the user stops
@@ -127,5 +134,6 @@ Then end with one line:
 | "I'll run the retro or the audit here" | Complete runs the retro; self-review ran the audit. |
 | "I'll mark the change done" | Review makes no status change; complete does. |
 | "I'll commit the review rows" | Leave them uncommitted; complete's status commit takes them. |
+| "The `human:` criteria passed conformance; I'll skip them" | Each one goes to the user, who checks it and answers. |
 | "A declined correction needs no row" | Every correction gets a row with a resolution. |
 | "I'll remove the worktree" | Complete cleans up, after the merge. |

@@ -51,7 +51,8 @@ prompt_slots='{{worktree}}
 {{repo}}
 {{title}}
 {{source}}
-{{args}}'
+{{args}}
+{{decided}}'
 
 hook_pairs='SubagentStart subagent-start
 SubagentStop subagent-stop

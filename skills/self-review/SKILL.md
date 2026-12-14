@@ -168,7 +168,9 @@ Per repository, after the last round, run the repository's full check in
 `<I>` (the one conformance ran, from `CLAUDE.md`, the README or the CI
 config): `cd <I> && <check> > <log file> 2>&1`, then read `$?`, then the
 log. A failure is fixed as step 4 says, never declined. Done when it passes
-in every repository.
+in every repository. Then rewrite `impl-report.md`'s `## Pass metrics` table
+from the `passes` of `rpir show <change> --json`, one row per event: implement
+wrote it before these passes ran.
 
 ## 6. Finish
 

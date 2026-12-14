@@ -107,12 +107,13 @@ Round is 0 except for review passes, which count from 1.
 ## Self-review
 
 Written by the self-review stage: one row per finding of each reviewer, with
-how it was settled. A self-review that ran no reviewer holds the single line
-`No reviewer ran: <reason>.`
+how it was settled. A self-review whose `/simplify` pass could not run
+starts with the line `Simplify not run: <reason>.`; one that ran no reviewer
+holds the single line `No reviewer ran: <reason>.`
 
 | id | source | severity | location | text | resolution |
 |---|---|---|---|---|---|
-| S1 | <reviewer skill or agent> | high · medium · low | <repo>:<path>:<line> | <finding> | fixed <sha> · declined: <reason> |
+| S1 | <reviewer skill or agent> | high · medium · low | <repo>:<path>:<line> | <finding> | fixed <sha>: <reason> · declined: <reason> · open |
 
 ## Review
 

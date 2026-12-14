@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent reviewer of a kentra-rpir change's spec and plan, reviewed together. Answers a fixed checklist yes or no with evidence, labels each "no" as a user decision or a technical gap with its fix, and lists the claims it could not check. Dispatched by the plan skill.
+description: Independent reviewer of a kentra-rpir change: its spec alone before the spec is agreed, then its spec and plan together. Answers a fixed checklist yes or no with evidence, labels each "no" as a user decision or a technical gap with its fix, and lists the claims it could not check. Dispatched by the plan skill.
 model: opus
 ---
 

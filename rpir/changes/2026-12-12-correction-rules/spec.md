@@ -279,8 +279,7 @@ what the verifier graded per milestone: the repository's full check,
     `cancelled`. The Backlog.md tracker shows it in a Blocked column with
     the `waiting:owner` label; the spec template, `docs/process.md`,
     `docs/tracker.md` and the graph pane list it. The status change is
-    committed on the integration branch and never pushed; `rpir tracker
-    sync` adds the Blocked column to an existing board.
+    committed on the integration branch and never pushed.
 24. **Self-review passes.** After conformance (requirement 20), self-review
     runs, in order:
     - one pass of Claude Code's `/simplify`, which reviews the change for

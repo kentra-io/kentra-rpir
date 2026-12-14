@@ -204,9 +204,7 @@ milestones:
         longer derived; `MilestoneStatuses` loses `verifying` and `passed`.
       - Tracker: Backlog.md column `Blocked` between `Implementing` and `In
         review`, label `waiting:owner` while `blocked`. `tracker init`
-        creates it; `tracker sync` adds it to an existing board's
-        `backlog/config.yml` statuses when missing, before writing a
-        blocked task. `docs/tracker.md` lists it.
+        creates it. `docs/tracker.md` lists it.
       - `main.go`'s usage line lists the new subcommands.
       - `plan sync` refuses the reserved `conformance-fixes` slugs in an
         authored milestone, as the plan description says.
@@ -260,7 +258,7 @@ milestones:
           when: '`change status blocked` runs on the first, then `change status implementing`, then `blocked` and `cancelled`; and `change status blocked` on the planned one'
           then: the first move commits the change folder on `rpir/<slug>` and pushes nothing; the next moves succeed; the planned change exits 1 naming its allowed statuses
         - name: cli/internal/tracker/tracker_test.go::TestBlockedColumn
-          given: a Backlog.md board made by 0.8.x `tracker init` without a Blocked column, and a blocked change
+          given: a Backlog.md board made by `tracker init`, and a blocked change
           when: '`tracker sync` runs'
           then: the board's statuses hold Blocked after Implementing, and the change's task is in Blocked with the `waiting:owner` label
         - name: cli/internal/plan/plan_test.go::TestReservedConformanceSlug
@@ -913,4 +911,5 @@ milestones:
 #   joint review: risks named in M2, M6, M7; milestoned-plan-dag 0.5.0 or later; repo rule on tests/run.sh kept
 #   joint review: reserved conformance-fixes slugs in plan sync; old roles accepted on a change with no implementer
 #   compat removed per the user, 2026-12-14
+#   no migration of existing Backlog.md boards: nothing uses the tracker yet (the user, 2026-12-14)
 #   diff review: M5 fixture criteria state what the rewritten cases assert

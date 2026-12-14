@@ -186,7 +186,7 @@ Each stage runs `scripts/stage-start.sh <project root>` first. It prints:
   [The user config](#the-user-config)).
 
 It exits 3, writing nothing, when the project is on the old layout or `rpir` is
-missing or older than 0.8.0 (`brew install kentra-io/tap/rpir`).
+missing or older than 0.9.0 (`brew install kentra-io/tap/rpir`).
 
 #### Claims
 

@@ -2,7 +2,8 @@
 # Checks that hooks/hooks.json declares the rpir lifecycle hooks, guarded by
 # command -v rpir.
 # Also checks that the listed config keys exist in templates/config.yaml and
-# templates/user-config.yaml, that the selfReview section holds the audit default,
+# templates/user-config.yaml, that templates/config.yaml sets no removed key, that the
+# selfReview section holds the audit default,
 # and that the self-review reviewer prompt holds its slots.
 # Also checks that plugin.json's version is at least 0.7.0 (semver compare).
 # Usage: sh tests/check-templates.sh [--hooks <hooks.json> | --config <yaml file> | --user-config <yaml file> | --prompt <file> | --tracker <yaml file> | --version <plugin.json>]
@@ -26,13 +27,20 @@ config_keys='research.standalone
 research.maxParallel
 research.maxLookups
 research.staleMinutes
-roles.lead
+roles.implementer
 roles.review-orchestrator
+implement.mode
 implement.maxParallel
-implement.cacheWindowMinutes
 selfReview.reviewers
+selfReview.rounds
 audit.skill
 audit.args'
+
+removed_keys='roles.lead
+roles.verifier
+implement.cacheWindowMinutes
+implement.maxAttempts
+implement.maxVerifyRounds'
 
 user_config_keys='audit.skill
 audit.args'
@@ -85,6 +93,20 @@ check_config() { # check_config <yaml file> <keys, one per line>
 $2
 EOT
   return $rc
+}
+
+check_removed_keys() { # check_removed_keys <yaml file>
+  removed_rc=0
+  while IFS= read -r key; do
+    if has_key "$1" "$key"; then
+      echo "FAIL - removed config key $key still set in $1"
+      removed_rc=1
+    fi
+  done <<EOT
+$removed_keys
+EOT
+  [ $removed_rc -eq 0 ] && echo "ok   - no removed config keys"
+  return $removed_rc
 }
 
 check_audit_default() { # check_audit_default <yaml file>
@@ -149,6 +171,7 @@ if [ "${1:-}" = "--config" ]; then
   check_config "${2:?usage: check-templates.sh --config <yaml file>}" "$config_keys"
   rc=$?
   check_audit_default "$2" || rc=1
+  check_removed_keys "$2" || rc=1
   exit $rc
 fi
 
@@ -239,6 +262,17 @@ if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "FAIL - selfReview.reviewers has no
   echo "ok   - a config copy without the audit default fails and names it"
 else
   echo "FAIL - self-test: config copy without the audit default gave exit $rc: $out"
+  fails=1
+fi
+check_removed_keys "$config_file" || fails=1
+sed 's/^implement:$/implement:\
+  maxVerifyRounds: 3/' "$config_file" > "$tmp/removed.yaml"
+out=$(sh tests/check-templates.sh --config "$tmp/removed.yaml" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && echo "$out" | grep -qF "FAIL - removed config key implement.maxVerifyRounds"; then
+  echo "ok   - a config copy setting maxVerifyRounds fails and names it"
+else
+  echo "FAIL - self-test: config copy setting maxVerifyRounds gave exit $rc: $out"
   fails=1
 fi
 check_tracker "$config_file" || fails=1

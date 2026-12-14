@@ -25,7 +25,7 @@ cat > "$stubdir/rpir" <<'EOS'
 #!/bin/sh
 echo "$*" >> "$RPIR_STUB_LOG"
 case $1 in
-  --version) echo "rpir ${RPIR_STUB_VERSION:-0.8.0}" ;;
+  --version) echo "rpir ${RPIR_STUB_VERSION:-0.9.0}" ;;
   list) [ "${RPIR_STUB_LIST_RC:-0}" -eq 0 ] || { echo "${RPIR_STUB_LIST_ERR:-}" >&2; exit "$RPIR_STUB_LIST_RC"; } ;;
   claim)
     if [ "${RPIR_STUB_CLAIM_RC:-0}" -ne 0 ]; then echo "${RPIR_STUB_CLAIM_ERR:-}" >&2; exit "$RPIR_STUB_CLAIM_RC"; fi
@@ -92,15 +92,15 @@ for t in sh cat grep sed git mktemp mv mkdir basename dirname tail rm; do
   p=$(command -v "$t") && ln -sf "$p" "$norpir/$t"
 done
 gate="$root/gate"; mkdir "$gate"
-installline='kentra-rpir needs rpir 0.8.0 or later: brew install kentra-io/tap/rpir'
+installline='kentra-rpir needs rpir 0.9.0 or later: brew install kentra-io/tap/rpir'
 out=$(PATH="$norpir" "$norpir/sh" "$script" "$gate"); rc=$?
 checkeq "rpir version gate: no rpir exits 3" "$rc" "3"
 checkeq "rpir version gate: no rpir prints the install line" "$out" "$installline"
 check "rpir version gate: nothing written" test ! -e "$gate/rpir"
-out=$(RPIR_STUB_VERSION=0.7.9 sh "$script" "$gate"); rc=$?
-checkeq "rpir version gate: 0.7.9 exits 3" "$rc" "3"
-checkeq "rpir version gate: 0.7.9 prints the install line" "$out" "$installline"
-for v in 0.8.0 0.10.0 1.0.0 dev; do
+out=$(RPIR_STUB_VERSION=0.8.4 sh "$script" "$gate"); rc=$?
+checkeq "rpir older than 0.9.0 is refused: 0.8.4 exits 3" "$rc" "3"
+checkeq "rpir older than 0.9.0 is refused: 0.8.4 prints the install line" "$out" "$installline"
+for v in 0.9.0 0.10.0 1.0.0 dev; do
   RPIR_STUB_VERSION=$v sh "$script" "$gate" >/dev/null; checkeq "rpir version gate: $v passes" "$?" "0"
 done
 
@@ -150,6 +150,21 @@ check "amend under a held claim: no claim release" test "$(grep -c 'claim releas
 out=$(RPIR_STUB_CLAIM_RC=1 RPIR_STUB_CLAIM_ERR="rpir: claimed by factory-1 for implement, 5m ago" sh "$script" "$cproj" --change "$ch" --stage amend); rc=$?
 checkeq "amend under a held claim: claimed elsewhere exits 3" "$rc" "3"
 case $out in *factory-1*) echo "ok   - amend under a held claim: names factory-1" ;; *) echo "FAIL - amend under a held claim: names factory-1 (got [$out])"; fails=$((fails + 1)) ;; esac
+
+# unknown implement.mode is rejected
+mproj="$root/mproj"; mkdir -p "$mproj/rpir"
+printf 'project: mproj\nimplement:\n  mode: auto   # typo\n' > "$mproj/rpir/config.yaml"
+: > "$RPIR_STUB_LOG"
+out=$(sh "$script" "$mproj" --change "$ch" --stage implement); rc=$?
+checkeq "unknown implement.mode is rejected: exits 3" "$rc" "3"
+case $out in *auto*standard*handsoff*) echo "ok   - unknown implement.mode is rejected: names auto, standard and handsoff" ;; *) echo "FAIL - unknown implement.mode is rejected: names auto, standard and handsoff (got [$out])"; fails=$((fails + 1)) ;; esac
+checkeq "unknown implement.mode is rejected: no claim taken" "$(grep -c 'claim take' "$RPIR_STUB_LOG")" "0"
+printf 'project: mproj\nimplement:\n  mode: "handsoff"\n' > "$mproj/rpir/config.yaml"
+out=$(sh "$script" "$mproj" --change "$ch" --stage implement); rc=$?
+checkeq "implement.mode handsoff is accepted: exits 0" "$rc" "0"
+check "implement.mode handsoff is accepted: prints claim: taken" sh -c "printf '%s\n' \"\$1\" | grep -qx 'claim: taken'" _ "$out"
+printf 'project: mproj\nreview:\n  mode: auto\nimplement:\n  maxParallel: 3\n' > "$mproj/rpir/config.yaml"
+sh "$script" "$mproj" >/dev/null; checkeq "mode: outside implement is not read" "$?" "0"
 
 # usage
 sh "$script" "$cproj" --change "$ch" >/dev/null 2>&1; checkeq "usage: --change without --stage exits 2" "$?" "2"

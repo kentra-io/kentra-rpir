@@ -1,8 +1,8 @@
 #!/bin/sh
-# usage: setup.sh <run> <source-repo> <base-commit> <change-dir> <plan.yaml> <verifier|check> <review-rounds>
-# env:   IMPL_MODEL (opus) MAX_VERIFY (7) CONFORMANCE (1) CHECK ("sh tests/run.sh"; the project's full check, e.g. "./gradlew check")
+# usage: setup.sh <run> <source-repo> <base-commit> <change-dir> <plan.yaml>
+# env:   IMPL_MODEL (opus)
 set -eu
-run=$1 src=$(cd "$2" && pwd) change=$4 plan=$(cd "$(dirname "$5")" && pwd)/$(basename "$5") gate=$6 rounds=$7
+run=$1 src=$(cd "$2" && pwd) change=$4 plan=$(cd "$(dirname "$5")" && pwd)/$(basename "$5")
 base=$(git -C "$src" rev-parse "$3")
 F=$(cd "$(dirname "$0")" && pwd); E=${EVAL_ROOT:-$HOME/kentra-rpir-evals}
 R=$E/runs/$run; repo=$R/repo
@@ -17,9 +17,9 @@ cfg=$repo/rpir/config.yaml
 [ -z "$(tail -c1 "$cfg")" ] || echo >> "$cfg"
 grep -q '^roles:' "$cfg" && { echo "rpir/config.yaml already has roles:; set the implementer by hand"; exit 1; }
 if grep -q '^implement:' "$cfg"; then
-  awk -v m="${MAX_VERIFY:-7}" '/^  (openPullRequest|maxVerifyRounds):/{next} {print} /^implement:/{print "  openPullRequest: false"; print "  maxVerifyRounds: " m}' "$cfg" > "$cfg.new" && mv "$cfg.new" "$cfg"
+  awk '/^  openPullRequest:/{next} {print} /^implement:/{print "  openPullRequest: false"}' "$cfg" > "$cfg.new" && mv "$cfg.new" "$cfg"
 else
-  printf 'implement:\n  openPullRequest: false\n  maxVerifyRounds: %s\n' "${MAX_VERIFY:-7}" >> "$cfg"
+  printf 'implement:\n  openPullRequest: false\n' >> "$cfg"
 fi
 printf 'roles:\n  implementer: { agent: "kentra-rpir:implementer", model: %s }\n' "${IMPL_MODEL:-opus}" >> "$cfg"
 
@@ -32,12 +32,7 @@ git -C "$repo" push -q origin main
 
 # sed replacement text treats & # and \ specially
 esc() { printf '%s' "$1" | sed 's/[&#\\]/\\&/g'; }
-chk=$(esc "${CHECK:-sh tests/run.sh}"); sbx=$(esc "$R"); chg=$(esc "$change")
-{ sed "s#@CHANGE@#$chg#g; s#@SANDBOX@#$sbx#g" "$F/prompts/standing.txt"
-  cat "$F/prompts/gate-$gate.txt"; echo
-  sed "s/@ROUNDS@/$rounds/g; s#@CHECK@#$chk#g" "$F/prompts/review-loop.txt"
-  if [ "${CONFORMANCE:-1}" = 1 ]; then sed "s#@CHECK@#$chk#g" "$F/prompts/conformance.txt"; fi
-} > "$R/prompt.txt"
-printf 'src=%s\nbase=%s\nchange=%s\nplan=%s\ngate=%s\nrounds=%s\nimpl=%s\nmaxVerify=%s\nconformance=%s\ncheck=%s\n' \
-  "$src" "$base" "$change" "$plan" "$gate" "$rounds" "${IMPL_MODEL:-opus}" "${MAX_VERIFY:-7}" "${CONFORMANCE:-1}" "${CHECK:-sh tests/run.sh}" > "$R/run.conf"
+sbx=$(esc "$R"); chg=$(esc "$change")
+sed "s#@CHANGE@#$chg#g; s#@SANDBOX@#$sbx#g" "$F/prompts/standing.txt" > "$R/prompt.txt"
+printf 'src=%s\nbase=%s\nchange=%s\nplan=%s\nimpl=%s\n' "$src" "$base" "$change" "$plan" "${IMPL_MODEL:-opus}" > "$R/run.conf"
 echo "ready: $R (start with: nohup sh $F/run.sh $run &)"

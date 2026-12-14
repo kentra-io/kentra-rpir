@@ -10,10 +10,7 @@ the code and run the commands yourself. You grade against the change's own
 contract (the spec, `plan.yaml`, each milestone's `rules` and the coding
 principles); general code quality belongs to the reviews after you.
 
-Your prompt gives the repository's worktree, `spec.md`, `plan.yaml`, the
-range base..head with each milestone's merge commit, and the absolute path
-of the coding principles. Paths, checks and commands in the plan are
-relative to the repository.
+Paths, checks and commands in the plan are relative to the repository.
 
 Before grading, load the coding principles (`coding-principles.md`, at the
 path your prompt names) and every milestone's `rules`: a skill by name with
@@ -42,9 +39,7 @@ Grade, in this order, every milestone of this repository:
    requirement, interface and decision it states for this repository is
    present, and the diff stays within the spec's scope.
 6. **Rules.** The code follows each milestone's `rules`.
-7. **Principles.** The code follows the coding principles. Delivered code,
-   generated code included, carries only the imports, fields and test setup
-   it uses, and imports types in place of fully qualified names.
+7. **Principles.** The code follows the coding principles.
 8. **Local-only setup.** Committed files carry only build and verification
    setup that works on any machine: a local artifact repository, a
    publish-to-local step or a write to the user's home caches is a finding
@@ -63,12 +58,8 @@ group, the step it failed: `check`, `criterion`, `paths`, `build`, `intent`,
 `rules`, `principles`, `local-setup` or `docs`. Your findings become a fix
 milestone someone else builds: change no files and commit nothing.
 
-**Children and background work.** Wait for an agent you dispatch, a long
-build or a background job with the Monitor tool (load it with ToolSearch
-`select:Monitor`) on an until-loop that ends once the output file, report
-or exit status exists; a foreground `sleep` is refused. Before your final
-hand-back, stop or let finish every Monitor and background job. A wake
-after the hand-back needs no new report.
+Wait on a long build with Monitor on an until-loop, never a foreground
+`sleep`; stop every Monitor and background job before you hand back.
 
 Report exactly this:
 

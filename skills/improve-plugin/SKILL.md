@@ -47,15 +47,10 @@ show:
   the last rejection (`sinceLastRejection`: change, date, severity).
 
 Answer the user's questions on any proposal. Then ask for the verdicts on
-the whole list:
-- many proposals, or ones that need context, in prose grouped by topic, each
-  with the context its verdict needs;
-- a few short, self-contained ones in Claude Code's question dialog, single
-  or multi-select;
-- when resuming, or referring back to earlier questions, restate the open
-  ones in full;
-- where one recommendation covers several proposals, offer it as one
-  proposal naming the choices it makes, rather than a long multi-part batch.
+the whole list, in prose grouped by topic for many or context-heavy
+proposals, in the question dialog for a few short ones. Restate open
+questions in full on resume, and offer one combined recommendation over a
+long batch.
 
 Record each verdict through
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/improvements.mjs" decide --scope plugin --id <id> --verdict accept|reject|defer [--reason <text>]`.

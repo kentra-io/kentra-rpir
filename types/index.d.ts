@@ -19,7 +19,7 @@ export type ChangeState = {
     startedAt: string; doneAt: string; blockedReason: string; agents: string[]
   }>
   agents: Record<string, {
-    milestone: string; role: 'implementer'; rounds: number
+    milestone: string; role: 'implementer'
     startedAt: string; stoppedAt: string; outcome: string
   }>
 }

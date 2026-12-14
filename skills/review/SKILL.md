@@ -87,12 +87,11 @@ code belongs to (its Repositories row):
 - **A small fix:** make it yourself.
 - **Anything bigger:** build it as a larger fix in section `4. Fixes` of
   `${CLAUDE_PLUGIN_ROOT}/skills/self-review/SKILL.md`, with the user's request
-  as `guidance`: a fresh `kentra-rpir:implementer`, its check run by you as
-  the gate, and the merge on a pass. Keep agent ids and hand-back times in
+  as `guidance`. Keep agent ids and hand-back times in
   your own log.
 
-Run the check after each fix: the plan's, or at the `small` tier the repo's
-standard check.
+Run the check after each fix: the check of the milestone whose code it
+changes.
 
 ## 3. Record each correction
 

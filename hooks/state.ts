@@ -162,7 +162,7 @@ export function viewsOf(state: ChangeState, activity: Activity, now: number): Re
     // The open phase is not in ms until the milestone leaves it.
     if (running !== null) {
       const live = now - Date.parse(running.startedAt)
-      if ((m.status === 'implementing' || m.status === 'fixing') && running.role === 'implementer') ms[m.status] += live
+      if ((m.status === 'implementing' || m.status === 'fixing')) ms[m.status] += live
     }
     views[slug] = {
       status: m.status,

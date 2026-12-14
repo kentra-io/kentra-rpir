@@ -41,12 +41,9 @@ with the user away, carry on past step 6 with the spec still `draft`, write
 the plan (step 7) and run the joint review (step 8), then give the list and
 ask for agreement and approval once the user is back.
 
-**Implementation mode.** The user can switch the change's implementation
-mode at any point by saying so in prose: `standard` (at most 7 iterations
-per milestone, then the user is asked) or `handsoff` (at most 20, then the
-milestone is blocked without asking). Run
-`rpir change mode <change> standard|handsoff` and confirm it in one line.
-This session's hands-off mode is separate and does not set it.
+**Implementation mode.** When the user asks to switch the change's
+implementation mode, run `rpir change mode <change> standard|handsoff`; this
+session's hands-off mode is separate.
 
 **Where things are:**
 - the config is `rpir/config.yaml` at the project root (defaults:
@@ -375,8 +372,8 @@ whose criterion covers each spec requirement.
   `AGENTS.md` stay out. The `kentra-rpir:implementer` loads them and the
   `kentra-rpir:conformance` reviewer grades against them.
 
-No steps, no code and no safety net the need does not require (step 5): the
-implementer reads the repo and decides how.
+No steps and no code the need does not require: the implementer reads the
+repo and decides how.
 
 **Parallel work:** order in the file creates no edge. Milestones with no
 dependency path between them get non-overlapping `paths`. Shared types,

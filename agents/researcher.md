@@ -96,9 +96,6 @@ ROW
 - Append the row once per report. A wake after your hand-back, such as a
   late notification, needs no new report and no second row.
 
-Before the hand-back, stop or let finish every Monitor and background job
-you started, so nothing of yours outlives it.
-
 ## Follow-ups
 
 The main session may send you a follow-up question with a new report path.

@@ -28,16 +28,12 @@ worktree, its head is `git -C <I> rev-parse HEAD` as it stands, and `<repo>`
 is its name in metrics, rows and prompts: the project id (`project:` in
 `rpir/config.yaml`) for `.` or for a change with a single repository;
 otherwise the cleaned `repo` path (`./a` and `a/` are `a`) with leading `../`
-segments dropped and `/` replaced by `-`. When two repositories map to one
-name, append `-2`, `-3` in plan order (the order in which the repositories
-first appear in plan.yaml's milestones).
+segments dropped and `/` replaced by `-`; a name taken twice gets `-2`, `-3`
+in the order the repositories first appear in plan.yaml.
 
-**Metrics:** every pass is recorded with `rpir pass record`, which `rpir`
-accepts only while the change is `implementing`, so every record comes
-before Finish. `--lines` is the added plus deleted lines of the pass's own
-fix commits (`git -C <I> diff --shortstat <head before the pass>..HEAD`). A
-record with the same change, pass, round and repo replaces the earlier one:
-a pass run again on resume is recorded again.
+**Metrics:** every pass is recorded with `rpir pass record`. `--lines` is
+the added plus deleted lines of the pass's own fix commits
+(`git -C <I> diff --shortstat <head before the pass>..HEAD`).
 
 ## 1. Start
 
@@ -49,28 +45,19 @@ a pass run again on resume is recorded again.
    `status` `implementing` and `step` `report` or `self-review`.
 2. **Stage start, only when run on its own.** Invoked from implement, you run
    under implement's claim and stage-start output: use its `mode:` and
-   `claim:` lines. Otherwise run
-   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/stage-start.sh" "<project root>" --change <change> --stage implement`.
-   - On exit 3, stop, relay its lines and follow any instructions it prints.
-   - On `user-config: missing`, follow the instructions it prints (the user's
-     questions, in one message) before going on.
-   - Remember its `mode:` line: on `mode: untracked`, no commit of the change
-     folder happens and `rpir` edits main's spec uncommitted; say so in one
-     line.
-   - Remember whether it printed `claim: taken`.
+   `claim:` lines. Otherwise:
+   - Run stage-start as step 1.2 of
+     `${CLAUDE_PLUGIN_ROOT}/skills/implement/SKILL.md` says.
    - Record `<main root>` = `git rev-parse --show-toplevel`, before moving into
      a worktree, and register this session:
      `mkdir -p "<main root>/<change>/.local" && echo "${CLAUDE_SESSION_ID} implement" >> "<main root>/<change>/.local/sessions"`.
      Invoked from implement, its registration covers it.
 3. Run `rpir change step <change> self-review`. Done when `rpir show` reports
    that step.
-4. **On resume,** the `passes` of `rpir show --json` say which passes each
-   repository has recorded: go on from the first one missing, running it
-   from its start. A repository whose last recorded review round has
-   `high=0` in its `found` is done with review: take it on to the final
-   check, with no further round. The decisions list is the `declined:` rows of
-   `impl-report.md`'s Self-review table, and new rows take the next free
-   `S<n>`.
+4. **On resume,** go on from the first pass missing from
+   `rpir show --json`'s `passes`; a rerun pass is recorded again. The
+   decisions list is the `declined:` rows of the Self-review table; new rows
+   take the next free `S<n>`.
 
 ## 2. Simplify
 
@@ -82,9 +69,7 @@ Per repository:
    as one commit `self-review: simplify <repo>`.
 3. Run
    `rpir pass record <change> simplify --repo <repo> --found applied=<n> --fixed <n> --declined 0 --open 0 --lines <n>`,
-   with `<n>` the changes it applied and `--lines` from that one commit
-   (`0` everywhere when it applied none). A simplify pass takes no
-   `--round`.
+   with `<n>` the changes it applied (`0` everywhere when it applied none).
 
 When `simplify` cannot run (not available, the Skill tool refuses or
 errors), write `Simplify not run: <reason>.` under `## Self-review` in
@@ -135,10 +120,10 @@ repository still in review:
    resolution `fixed <sha>: <reason>`, `declined: <reason>` or `open`; every
    reason is one line. A declined finding joins the decisions list.
 3. **Record the round:**
-   `rpir pass record <change> review --repo <repo> --round <n> --found high=<n>,medium=<n>,low=<n> --fixed <n> --declined <n> --open <n> --lines <n>`,
-   `--lines` from the round's fix commits.
+   `rpir pass record <change> review --repo <repo> --round <n> --found high=<n>,medium=<n>,low=<n> --fixed <n> --declined <n> --open <n> --lines <n>`.
 
-A repository whose round returned no `high` row leaves review. Done when no
+A repository leaves review once its latest recorded review round has `high=0`
+in `found`, or `selfReview.rounds` rounds are recorded. Done when no
 repository is left in review or the last round is recorded.
 
 ## 4. Fixes
@@ -147,22 +132,17 @@ Fix in the repository named in the finding's location, one fix at a time on
 its integration branch. Judge its size:
 
 - **Small:** make it yourself, commit it, and run the check of the
-  milestone whose code it changes in `<I>` (at the small tier, the
-  repository's full check); fix what it breaks.
+  milestone whose code it changes in `<I>`; fix what it breaks.
 - **Larger:** build it as implement builds a milestone, following sections
   `2. Schedule and dispatch`, `3. Hand-backs`, `4. Gate` and `5. Integrate`
   of `${CLAUDE_PLUGIN_ROOT}/skills/implement/SKILL.md` and leaving out their
   `rpir` calls (the fix milestone is not in the plan): a fresh
   `kentra-rpir:implementer` in a new milestone worktree from the
   repository's integration head, numbered and named after the milestone
-  whose code it changes, with the finding as `guidance`. You handle its
-  hand-back (DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED), run its
-  check yourself as the gate, resume it with any failing output, and merge
-  it on a pass. At the small tier, build the milestone's fields as "Small
-  tier" there says.
+  whose code it changes, with the finding as `guidance`.
 
 The resolution is `fixed <sha>: <reason>`, with the short sha of the fix
-commit (the merge for a larger fix). Its lines count in that round's `--lines`.
+commit (the merge for a larger fix).
 
 ## 5. Final check
 
@@ -208,12 +188,7 @@ worktree in place. Then end with one line:
 | "This finding is minor; I'll leave it out" | Every finding gets a row, a resolution and a one-line reason. |
 | "A `high` finding looks debatable; I'll decline it" | The top group is fixed; only the user's instruction or their call leaves it otherwise. |
 | "The reviewer raised the same point again" | It is on the decisions list; decline it again unless it brings a new concrete case. |
-| "The round found only `medium` rows; one more round can't hurt" | A round with no `high` row ends that repository's review. |
-| "I'll record the metrics after in-review" | `rpir pass record` works only while implementing: record every pass before Finish. |
-| "This pass was recorded before the resume; I'll skip its record" | A pass run again is recorded again; the new record replaces the old. |
 | "The reviewers can run in the background" | Dispatch them in the foreground and wait for every hand-back. |
-| "The final check failed on something small; I'll note it" | A failing full check is fixed before in-review. |
-| "I'll put the findings and metrics in the pull request" | The description says what the change does; process notes stay in `impl-report.md`. |
 | "I'll ask the user which findings to fix" | Decide each one yourself; the user's call is only a change to the spec or a trade-off it did not settle. |
 | "I'll edit the spec's status" | `rpir` is the only writer of the log, `state.json` and the spec's `status:` line. |
 | "I'll release the claim early" | Release it last, only when stage-start printed `claim: taken`. |

@@ -221,7 +221,7 @@ const implementation = {
   }), { freshTokens: null, wallMs: null }),
 }
 
-const troubled = s => !s || s.blocked || s.iterations > 1 || s.errors > 0 || s.writesOutsidePaths.length > 0 || s.testRuns === 0
+const troubled = s => !s || s.blocked || s.iterations > 0 || s.errors > 0 || s.writesOutsidePaths.length > 0 || s.testRuns === 0
 
 const PARTS = ['before plan', 'plan stage']
 const ROLE_LABELS = ['reviewer · full', 'reviewer · diff', 'lookup · fact job', 'lookup · nested', 'spike', 'researcher', 'spike-reasoner', 'workflow', 'other']
@@ -344,7 +344,7 @@ ${args.planningLog ? `- the planning log, when a finding may trace back to the s
 
 ${mode === 'full'
       ? `Read the transcripts in full. Read the implementer's dispatch prompt and each SendMessage resume message to it; a wrong belief often starts there. Write the timeline. For every failure, retry or deviation, find the decisive point: the earliest step where an agent acted on a wrong belief, working back from the first visible symptom. When a finding traces to a premise, cite the research report the spec's Premises row links${args.research?.dir ? ` (reports are in ${args.research.dir})` : ''}.`
-      : `The signals look clean. Read the skeleton, the diff and the orchestrator's check output for this milestone in ${implSessions.map(x => x.path).join(', ') || 'the orchestrator transcript'}; confirm the check ran the named tests and the diff does what the criteria say. A passing check can still be a lucky pass. Read in full only if something does not add up.`}
+      : `The signals look clean. Read the skeleton and the diff. For each orchestrator check run in the skeleton, read the transcript at its ref: the command, its exit status and about 20 lines of its output, not the whole transcript. Confirm the check ran the named tests and the diff does what the criteria say. A passing check can still be a lucky pass. Read in full only if something does not add up.`}
 
 Every claim cites <file>:<line> and a short verbatim quote. Note what went well. You are done when the timeline is written and every finding has evidence.`,
       as('reader', { label: `read:${m.slug}`, phase: 'Read', schema: READ_SCHEMA }))

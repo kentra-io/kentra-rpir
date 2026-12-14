@@ -127,9 +127,6 @@ ROW
 - Append the row once per report. A wake after your hand-back, such as a
   late notification, needs no new report and no second row.
 
-Before the hand-back, stop or let finish every Monitor and background job
-you started, so nothing of yours outlives it.
-
 You are done when the report is at its path with every Conclusion line
 filled, the index row is appended once, none of your Monitors or background
 jobs is still running, and your final message is the Conclusion.

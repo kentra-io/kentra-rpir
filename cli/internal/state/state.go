@@ -357,6 +357,7 @@ func Derive(evs []events.Event) (State, error) {
 			}
 			m := s.Milestones[ms]
 			m.Iterations++
+			m.BlockedReason = ""
 			s.Milestones[ms] = m
 			k.failed = k.phase == "failed"
 			running(ms, e.At)

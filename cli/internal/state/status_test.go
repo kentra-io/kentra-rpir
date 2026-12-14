@@ -152,3 +152,14 @@ func TestIterationsCountResumes(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeClearsBlockedReason(t *testing.T) {
+	s, err := Derive(seq(added(2, "a", false), impl(3, "l"),
+		ev(4, "milestone-blocked", F{"slug": "a", "reason": "iteration limit"}), resumed(5, "l", "guidance")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := s.Milestones["a"]; m.Status != "implementing" || m.BlockedReason != "" {
+		t.Fatalf("status %q, blockedReason %q", m.Status, m.BlockedReason)
+	}
+}

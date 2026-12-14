@@ -23,10 +23,11 @@ const mount = ($: Engine, surface: string) =>
 
 test('draws every status from state.json', async ($, on) => {
   const milestones: ReturnType<typeof stateOf>['milestones'] = {}
-  const expected: Array<{ status: Status; times: string }> = []
+  const expected: Array<{ status: Status; times: string | null }> = []
   STATUSES.forEach((status, i) => {
-    const ms = { implementing: (i + 1) * 61_000, fixing: (i + 1) * 3_000 }
-    const iterations = (i % 3) + 1
+    const started = !['waiting', 'ready', 'waiting-on-user'].includes(status)
+    const ms = started ? { implementing: (i + 1) * 61_000, fixing: (i + 1) * 3_000 } : { implementing: 0, fixing: 0 }
+    const iterations = started ? (i % 3) + 1 : 0
     const done = status === 'done'
     milestones[`s${i}`] = milestone(i + 1, {
       status, ms, iterations,
@@ -34,8 +35,8 @@ test('draws every status from state.json', async ($, on) => {
     })
     expected.push({
       status,
-      times: `impl ${fd(ms.implementing)} · fix ${fd(ms.fixing)} · iterations ${iterations}` +
-        (done ? ` · wall ${fd(3_600_000)}` : ''),
+      times: started ? `impl ${fd(ms.implementing)} · fix ${fd(ms.fixing)} · iterations ${iterations}` +
+        (done ? ` · wall ${fd(3_600_000)}` : '') : null,
     })
   })
   setupKit(on, stateFiles(stateOf({ milestones })))
@@ -43,7 +44,7 @@ test('draws every status from state.json', async ($, on) => {
     const ui = await mount($, surface)
     for (const { status, times } of expected) {
       expect(await ui.find({ type: 'Text', text: new RegExp(`│ ${esc(STATUS_MARK[status])} ${esc(STATUS_LABEL[status])}`) })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: new RegExp(esc(times)) })).toBeDefined()
+      if (times !== null) expect(await ui.find({ type: 'Text', text: new RegExp(esc(times)) })).toBeDefined()
     }
     await ui.unmount()
   }

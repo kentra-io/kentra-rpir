@@ -123,7 +123,7 @@ export function orderForDrawing(milestones: PlanMilestone[]): PlanMilestone[] {
 
 function rowKinds(m: PlanMilestone, v: MilestoneView): RowKind[] {
   const kinds: RowKind[] = ['header', 'goal', 'status']
-  if (STARTED.includes(v.status) || v.iterations > 0) kinds.push('times')
+  if (STARTED.includes(v.status)) kinds.push('times')
   if (v.currentTool) kinds.push('tool')
   if (m.dependsOn.length > 0) kinds.push('needs')
   kinds.push('bottom')

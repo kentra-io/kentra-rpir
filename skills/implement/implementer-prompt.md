@@ -18,7 +18,6 @@ The coding principles are `{{coding_principles}}`.
 ## Rules: load every one
 
 {{rules}}
-(Load a skill name with the Skill tool. Read a path.)
 
 ## Milestone
 
@@ -39,7 +38,4 @@ The coding principles are `{{coding_principles}}`.
 
 ## When you are done
 
-Hand back once `{{check}}` passes on `{{branch}}` with your work committed,
-in the hand-back format your agent definition gives. The orchestrator then
-runs the check itself, and resumes you with its failing output or with
-guidance; each resume ends with a hand-back in the same format.
+Hand back once `{{check}}` passes on `{{branch}}` with your work committed.

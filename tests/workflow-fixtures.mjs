@@ -24,7 +24,7 @@ const { plan: _plan, ...smallTierArgs } = specRetroArgs
 const sub = id => `/p/s2/subagents/agent-${id}.jsonl`
 const specRetroPrepassOverride = {
   'prepass:s2': { claudeCodeVersion: '2.1.296', milestones: [
-    { slug: 'core', iterations: 1, implementers: 2, writesOutsidePaths: [], testRuns: 2, errors: 0, blocked: false, wallMs: 300000,
+    { slug: 'core', iterations: 0, implementers: 2, writesOutsidePaths: [], testRuns: 2, errors: 0, blocked: false, wallMs: 300000,
       agents: [
         { role: 'implementer', id: 'i1', description: 'Implement M1 core', model: 'sonnet', transcript: sub('i1'), freshTokens: 70000, agentMs: 150000 },
         { role: 'implementer', id: 'i2', description: 'Implement M1 core', model: 'sonnet', transcript: sub('i2'), freshTokens: 5000, agentMs: 50000 },
@@ -78,10 +78,11 @@ export const fixtures = {
         'one reader per milestone': (_, c) => c.agents.filter(a => a.label.startsWith('read:') && a.label !== 'read:planning').length === 2,
         'troubled milestone read in full': (_, c) => prompt(c, 'read:cli').includes('MODE: full'),
         'full mode reads the implementer\'s dispatch prompt and resumes': (_, c) => { const p = prompt(c, 'read:cli'); return p.includes('dispatch prompt') && p.includes('resume') },
-        'several implementers with one iteration and clean signals is skimmed': (_, c) => prompt(c, 'read:core').includes('MODE: skim'),
+        'several implementers with no iteration and clean signals is skimmed': (_, c) => prompt(c, 'read:core').includes('MODE: skim'),
+        'skim reads the check runs at their skeleton refs': (_, c) => prompt(c, 'read:core').includes('read the transcript at its ref'),
         'readers never see impl-report': (_, c) => c.agents.filter(a => a.label.startsWith('read:')).every(a => !a.prompt.includes('impl-report.md')),
         'reconciliation reads impl-report': (_, c) => prompt(c, 'reconcile').includes('/p/c/impl-report.md'),
-        'reconcile prompt carries the pre-pass iterations': (_, c) => { const p = prompt(c, 'reconcile'); return p.includes('"iterations":2') && p.includes('"iterations":1') && p.includes('| # | Slug | Outcome | Iterations | Merge commit |') },
+        'reconcile prompt carries the pre-pass iterations': (_, c) => { const p = prompt(c, 'reconcile'); return p.includes('"iterations":2') && p.includes('"iterations":0') && p.includes('| # | Slug | Outcome | Iterations | Merge commit |') },
         'writer targets the out path': (_, c) => prompt(c, 'write').includes('/p/c/spec-retro.md'),
         'models follow roles': (_, c) => c.agents.find(a => a.label === 'read:cli').model === 'sonnet' && c.agents.find(a => a.label === 'synthesis').model === 'opus',
         'no prompt mentions self-review.js': (_, c) => c.agents.every(a => !a.prompt.includes('self-review.js')),
@@ -106,7 +107,7 @@ export const fixtures = {
       expect: {
         'read:core names both implementer transcripts': (_, c) => { const p = prompt(c, 'read:core'); return p.includes(sub('i1')) && p.includes(sub('i2')) },
         'core tokens are the implementer sum': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.tokens.implementers === 75000 && m.freshTokens === 75000 },
-        'core carries iterations and implementers': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.iterations === 1 && m.implementers === 2 },
+        'core carries iterations and implementers': r => { const m = r.implementation.milestones.find(x => x.slug === 'core'); return m.iterations === 0 && m.implementers === 2 },
         'no milestone stat names a lead, verifier or wait': r => r.implementation.milestones.every(m => ![...Object.keys(m), ...Object.keys(m.tokens)].some(k => /lead|verif|wait/i.test(k))),
         'writer prompt names no lead or verifier': (_, c) => { const p = prompt(c, 'write'); return !['leadRounds', 'verifyRounds', 'Lead M', 'Verify M'].some(x => p.includes(x)) },
         'research jobs counted': r => JSON.stringify(r.planning[0].researchJobs) === JSON.stringify({ fact: 0, premise: 1, survey: 0 }),

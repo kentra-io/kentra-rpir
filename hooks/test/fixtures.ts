@@ -12,7 +12,7 @@ export const milestone = (number: number, over: Partial<M> = {}): M => ({
 })
 
 export const agent = (milestoneSlug: string, over: Partial<A> = {}): A => ({
-  milestone: milestoneSlug, role: 'implementer', rounds: 1, startedAt: '', stoppedAt: '', outcome: '', ...over,
+  milestone: milestoneSlug, role: 'implementer', startedAt: '', stoppedAt: '', outcome: '', ...over,
 })
 
 export const stateOf = (over: Partial<ChangeState> = {}): ChangeState => ({

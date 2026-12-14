@@ -7,12 +7,12 @@ type M = ChangeState['milestones'][string]
 type A = ChangeState['agents'][string]
 
 export const milestone = (number: number, over: Partial<M> = {}): M => ({
-  number, goal: `Goal ${number}`, repo: '', dependsOn: [], status: 'waiting', leadRounds: 0, verifyRounds: 0,
-  ms: { implementing: 0, verifying: 0, fixing: 0 }, startedAt: '', doneAt: '', blockedReason: '', agents: [], ...over,
+  number, goal: `Goal ${number}`, repo: '', dependsOn: [], status: 'waiting', iterations: 0,
+  ms: { implementing: 0, fixing: 0 }, startedAt: '', doneAt: '', blockedReason: '', agents: [], ...over,
 })
 
 export const agent = (milestoneSlug: string, over: Partial<A> = {}): A => ({
-  milestone: milestoneSlug, role: 'lead', rounds: 1, startedAt: '', stoppedAt: '', outcome: '', ...over,
+  milestone: milestoneSlug, role: 'implementer', rounds: 1, startedAt: '', stoppedAt: '', outcome: '', ...over,
 })
 
 export const stateOf = (over: Partial<ChangeState> = {}): ChangeState => ({

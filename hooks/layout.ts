@@ -17,10 +17,8 @@ export const STATUS_MARK: Record<Status, string> = {
   ready: '○',
   implementing: '●',
   implemented: '◌',
-  verifying: '◐',
   failed: '✗',
   fixing: '↻',
-  passed: '◑',
   done: '✓',
   blocked: '⊘',
   'waiting-on-user': '?',
@@ -28,7 +26,7 @@ export const STATUS_MARK: Record<Status, string> = {
 
 /** Order the header counts are listed in: furthest along first. */
 const STATUS_ORDER: Status[] = [
-  'done', 'passed', 'failed', 'verifying', 'fixing', 'implemented',
+  'done', 'failed', 'fixing', 'implemented',
   'implementing', 'blocked', 'waiting-on-user', 'ready', 'waiting',
 ]
 /** Status-row text after the mark: hand-off statuses name what they wait for. */
@@ -36,20 +34,21 @@ export const STATUS_LABEL: Record<Status, string> = {
   waiting: 'waiting',
   ready: 'ready',
   implementing: 'implementing',
-  implemented: 'implemented · awaiting verify',
-  verifying: 'verifying',
+  implemented: 'implemented · awaiting check',
   failed: 'failed · awaiting fix',
   fixing: 'fixing',
-  passed: 'passed · awaiting merge',
   done: 'done',
   blocked: 'blocked',
   'waiting-on-user': 'waiting on user',
 }
 
-const RUNNING: Status[] = ['implementing', 'verifying', 'fixing']
+const RUNNING: Status[] = ['implementing', 'fixing']
 
 /** Statuses the band lists: a subagent runs, or the milestone waits on the orchestrator. */
-const LISTED: Status[] = ['implementing', 'verifying', 'fixing', 'implemented', 'passed', 'failed', 'blocked', 'waiting-on-user']
+const LISTED: Status[] = ['implementing', 'fixing', 'implemented', 'failed', 'blocked', 'waiting-on-user']
+
+/** Statuses whose box draws the times row. */
+const STARTED: Status[] = ['implementing', 'implemented', 'failed', 'fixing', 'done', 'blocked']
 
 const MIN_WIDTH = 40
 const MIN_BOX = 30
@@ -57,10 +56,8 @@ const MIN_BOX = 30
 const DEFAULT_VIEW: MilestoneView = {
   status: 'waiting',
   implMs: 0,
-  verifyMs: 0,
   fixMs: 0,
-  leadRounds: 0,
-  verifyRounds: 0,
+  iterations: 0,
   wallMs: null,
   currentTool: null,
   runningAgentId: null,
@@ -126,7 +123,7 @@ export function orderForDrawing(milestones: PlanMilestone[]): PlanMilestone[] {
 
 function rowKinds(m: PlanMilestone, v: MilestoneView): RowKind[] {
   const kinds: RowKind[] = ['header', 'goal', 'status']
-  if (v.leadRounds + v.verifyRounds > 0) kinds.push('times')
+  if (STARTED.includes(v.status) || v.iterations > 0) kinds.push('times')
   if (v.currentTool) kinds.push('tool')
   if (m.dependsOn.length > 0) kinds.push('needs')
   kinds.push('bottom')
@@ -152,11 +149,9 @@ function boxLine(
     case 'goal':
       return framed(m.repo ? `${m.repo} · ${m.goal}` : m.goal)
     case 'status':
-      return framed(`${STATUS_MARK[v.status]} ${STATUS_LABEL[v.status]}${v.leadRounds > 1 ? ` (attempt ${v.leadRounds})` : ''}`)
+      return framed(`${STATUS_MARK[v.status]} ${STATUS_LABEL[v.status]}`)
     case 'times': {
-      let t = `impl ${formatDuration(v.implMs)} · verify ${formatDuration(v.verifyMs)}`
-      if (v.fixMs > 0) t += ` · fix ${formatDuration(v.fixMs)}`
-      t += ` · rounds ${v.leadRounds}/${v.verifyRounds}`
+      let t = `impl ${formatDuration(v.implMs)} · fix ${formatDuration(v.fixMs)} · iterations ${v.iterations}`
       if (v.wallMs !== null) t += ` · wall ${formatDuration(v.wallMs)}`
       return framed(t)
     }
@@ -275,13 +270,18 @@ export function layoutGraph(
   return layoutWithLanes(milestones, views, paneWidth).rows
 }
 
-/** Pane header: title, then e.g. "2 done · 1 verifying · 1 implementing · 3 waiting", then elapsed,
- *  with `· idle` or `· done` once nothing runs. One line, cut to width; the title is cut first. */
+/** What the header and band end with, kept visible when the rest is cut. */
+const tailOf = (changeStatus: string): string => (changeStatus === 'blocked' ? ' · blocked' : '')
+
+/** Pane header: title, then e.g. "2 done · 1 fixing · 1 implementing · 3 waiting", then elapsed,
+ *  with `· idle` or `· done` once nothing runs, and `· blocked` while the change is blocked.
+ *  One line, cut to width; the title is cut first. */
 export function headerLine(
   title: string,
   counts: Record<Status, number>,
   clock: RunClock,
   w: number,
+  changeStatus: string,
 ): string {
   const tally = STATUS_ORDER.filter((s) => (counts[s] ?? 0) > 0)
     .map((s) => `${counts[s]} ${s}`)
@@ -290,16 +290,19 @@ export function headerLine(
     ? formatDuration(clock.elapsedMs)
     : `${formatDuration(clock.elapsedMs)} · ${clock.phase}`
   const rest = [tally, time].filter((p) => p !== '').join(' — ')
-  const titleRoom = Math.max(8, w - width(rest) - 3)
-  return cut(`${cut(title, titleRoom)} — ${rest}`, w)
+  const tail = tailOf(changeStatus)
+  const titleRoom = Math.max(8, w - width(rest) - width(tail) - 3)
+  return cut(`${cut(title, titleRoom)} — ${rest}`, w - width(tail)) + tail
 }
 
-/** Band text, e.g. "rpir: 1 done · M2 verifying · M3 implemented" — done count, then each
- *  running or hand-off milestone as "M<n> <status>", then "idle" when none runs; cut to width. */
+/** Band text, e.g. "rpir: 1 done · M2 fixing · M3 implemented" — done count, then each
+ *  running or hand-off milestone as "M<n> <status>", then "idle" when none runs, then
+ *  "blocked" while the change is blocked; cut to width. */
 export function bandLine(
   milestones: PlanMilestone[],
   views: Record<string, MilestoneView>,
   w: number,
+  changeStatus: string,
 ): string {
   const ordered = orderForDrawing(milestones)
   const statusOf = (m: PlanMilestone): Status | null => views[m.slug]?.status ?? null
@@ -308,5 +311,6 @@ export function bandLine(
     .filter((m) => { const s = statusOf(m); return s !== null && LISTED.includes(s) })
     .map((m) => `M${m.number} ${statusOf(m)}`)
   const isIdle = !ordered.some((m) => { const s = statusOf(m); return s !== null && RUNNING.includes(s) })
-  return cut([`rpir: ${done} done`, ...listed, ...(isIdle ? ['idle'] : [])].join(' · '), w)
+  const tail = tailOf(changeStatus)
+  return cut([`rpir: ${done} done`, ...listed, ...(isIdle ? ['idle'] : [])].join(' · '), w - width(tail)) + tail
 }

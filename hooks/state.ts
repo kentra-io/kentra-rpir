@@ -3,8 +3,8 @@ import type { EngineInterface } from 'claude-code'
 import type { Activity, ChangeState, MilestoneView, PlanMilestone, RunClock, Status } from '../types'
 
 const STATUSES: Status[] = [
-  'waiting', 'ready', 'implementing', 'implemented', 'verifying', 'failed',
-  'fixing', 'passed', 'done', 'blocked', 'waiting-on-user',
+  'waiting', 'ready', 'implementing', 'implemented', 'failed',
+  'fixing', 'done', 'blocked', 'waiting-on-user',
 ]
 
 function joinPath(root: string, path: string): string {
@@ -162,16 +162,13 @@ export function viewsOf(state: ChangeState, activity: Activity, now: number): Re
     // The open phase is not in ms until the milestone leaves it.
     if (running !== null) {
       const live = now - Date.parse(running.startedAt)
-      if ((m.status === 'implementing' || m.status === 'fixing') && running.role === 'lead') ms[m.status] += live
-      else if (m.status === 'verifying' && running.role === 'verifier') ms.verifying += live
+      if ((m.status === 'implementing' || m.status === 'fixing') && running.role === 'implementer') ms[m.status] += live
     }
     views[slug] = {
       status: m.status,
       implMs: ms.implementing,
-      verifyMs: ms.verifying,
       fixMs: ms.fixing,
-      leadRounds: m.leadRounds,
-      verifyRounds: m.verifyRounds,
+      iterations: m.iterations,
       wallMs: m.status === 'done' && m.startedAt !== '' && m.doneAt !== '' ? Date.parse(m.doneAt) - Date.parse(m.startedAt) : null,
       currentTool: act === undefined ? null : act.summary === '' ? act.tool : `${act.tool}: ${act.summary}`,
       runningAgentId,

@@ -420,6 +420,11 @@ per milestone that is not `done`:
   its work is done;
 - an implementer that handed back and was not yet acted on: act on its
   hand-back (step 3);
+- a milestone `blocked` at its iteration limit: get the user's guidance,
+  asking when the resume brought none, then resume its implementer with it
+  through SendMessage and run `rpir agent resume <change> <agent-id> --for
+  guidance`. Its iteration count starts fresh. An implementer SendMessage
+  cannot reach is replaced as the next bullet says;
 - an implementer SendMessage cannot reach is replaced by a fresh one,
   dispatched as in step 2 into the same worktree and registered with
   `rpir agent add`. Its `guidance`: `An earlier implementer worked on this

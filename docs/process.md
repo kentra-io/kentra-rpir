@@ -291,6 +291,8 @@ audit:                              # see "The audit"; the default self-review r
   the model the implement or review session should run on. The skill says so before
   starting when the session runs on another model.
 - `roles.retro`, `prepass` and `reader` are the `spec-retro` workflow's agents.
+- `implement.push: false` keeps every commit local, those `rpir` makes included. A
+  claim still pushes its lock ref, which holds no work.
 - `implement.mode` sets each milestone's iteration limit (see
   [Modes and iterations](#modes-and-iterations)). stage-start exits 3 on any
   other value than `standard` or `handsoff`. One change's mode can be switched
@@ -1174,7 +1176,11 @@ sessions, written for agents rather than humans by `scripts/planning-log.sh`. It
 keeps user messages, assistant text, questions and answers, tool calls (one line
 each) and compaction markers. It drops tool results, thinking, and every subagent
 and workflow-agent transcript, whose results already live in the research reports
-and the review hand-backs. Before each review the plan skill writes it to
+and the review hand-backs. `scripts/redact.jq` masks known token formats, values
+given to password-like names, the values of this shell's secret-named variables
+and long random strings. It cannot recognise a password mentioned in plain prose
+with no digit or name beside it, or a lower-case hex key, which looks like a
+commit id; read the log before publishing it. Before each review the plan skill writes it to
 `<change>/.local/reviewed/planning-log.jsonl` for the reviewer; on approval it
 writes it into the change folder and commits it with the spec and plan.
 
@@ -1213,7 +1219,7 @@ agents/
 workflows/
   spec-retro.js
 scripts/
-  sessions.sh  redact.sh  planning-log.sh  commit-change.sh  research-queue.sh
+  sessions.sh  redact.jq  planning-log.sh  commit-change.sh  research-queue.sh
   stage-start.sh  migrate-layout.sh  improvements.mjs
 cli/                            # the rpir CLI, a Go module
   cmd/rpir/   change.go  milestone.go  agent.go  pass.go  …   # one file per command

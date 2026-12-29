@@ -185,7 +185,7 @@ rm -f "$missingflag"
 
 tmp="$out.tmp"
 rm -f "$tmp"
-if "$here/redact.sh" < "$raw" > "$tmp"; then
+if jq -c -f "$here/redact.jq" "$raw" > "$tmp"; then
   rm -f "$raw"
   mv "$tmp" "$out"
   exit "$status"

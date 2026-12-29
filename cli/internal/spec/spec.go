@@ -37,13 +37,18 @@ func ReadFrontMatter(path string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseFrontMatter(path, data)
+}
+
+// ParseFrontMatter reads the front matter of data; name says where it came from in errors.
+func ParseFrontMatter(name string, data []byte) (map[string]any, error) {
 	lines, open, closing, err := split(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	var m map[string]any
 	if err := yaml.Unmarshal([]byte(strings.Join(lines[open+1:closing], "")), &m); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	for k, v := range m {
 		switch x := v.(type) {

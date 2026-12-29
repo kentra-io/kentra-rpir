@@ -100,8 +100,9 @@ func (c *ctx) load(rel string) (state.State, error) {
 }
 
 func (c *ctx) importChange(rel string) ([]events.Event, error) {
-	path := filepath.Join(c.root, rel, "spec.md")
-	if _, err := os.Stat(path); err != nil {
+	name := filepath.Join(c.root, rel, "spec.md")
+	data, err := os.ReadFile(name)
+	if err != nil {
 		return nil, fail("%s has no spec.md", rel)
 	}
 	source := "main"
@@ -109,18 +110,10 @@ func (c *ctx) importChange(rel string) ([]events.Event, error) {
 		c.fetch()
 		ref := "origin/rpir/" + slug
 		if out, err := project.Git(c.root, "show", ref+":"+rel+"/spec.md"); err == nil {
-			tmp := filepath.Join(c.localDir(rel), "imported-spec.tmp")
-			if err := os.MkdirAll(filepath.Dir(tmp), 0o755); err != nil {
-				return nil, err
-			}
-			if err := os.WriteFile(tmp, []byte(out+"\n"), 0o644); err != nil {
-				return nil, err
-			}
-			defer os.Remove(tmp)
-			path, source = tmp, ref
+			name, data, source = ref+":"+rel+"/spec.md", []byte(out+"\n"), ref
 		}
 	}
-	fm, err := spec.ReadFrontMatter(path)
+	fm, err := spec.ParseFrontMatter(name, data)
 	if err != nil {
 		return nil, fail("%v", err)
 	}

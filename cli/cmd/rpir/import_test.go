@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -144,5 +145,30 @@ func TestRecordWaitsOnStateLock(t *testing.T) {
 	}
 	if code := <-done; code != 0 {
 		t.Fatalf("change step: exit %d", code)
+	}
+}
+
+func TestImportWritesThroughNoSymlink(t *testing.T) {
+	gitSetup(t)
+	const name = "2026-12-01-foo"
+	local := filepath.Join("rpir/changes", name, ".local")
+	for _, file := range []string{"imported-spec.tmp", "events.jsonl"} {
+		t.Run(file, func(t *testing.T) {
+			dir, _ := newRepo(t, true)
+			writeSpec(t, dir, name, "planned")
+			commitAll(t, dir, "plan")
+			testtool.Git(t, dir, "push", "-q", "origin", "main", "main:rpir/foo")
+			outside := filepath.Join(t.TempDir(), "outside")
+			if err := os.MkdirAll(filepath.Join(dir, local), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(dir, local, file)); err != nil {
+				t.Fatal(err)
+			}
+			testtool.Run(t, dir, "list")
+			if data, err := os.ReadFile(outside); err == nil {
+				t.Fatalf("wrote %q outside the project", data)
+			}
+		})
 	}
 }

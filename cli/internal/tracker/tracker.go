@@ -21,7 +21,7 @@ import (
 	"github.com/kentra-io/kentra-rpir/cli/internal/state"
 )
 
-const minVersion = "1.57.4"
+const minVersion = "2.1.1"
 
 var columns = []string{"Backlog", "Drafting", "Agreed", "Planned", "Implementing", "Blocked", "In review", "Done"}
 
@@ -103,6 +103,8 @@ func ready() error {
 				v = strings.TrimSpace(string(out))
 			}
 			verErr = notice(fmt.Sprintf("backlog %s is older than %s; Backlog.md task not updated", v, minVersion))
+		} else if major, _, _ := strings.Cut(minVersion, "."); !strings.HasPrefix(v, major+".") {
+			verErr = notice(fmt.Sprintf("backlog %s is newer than the %s.x this rpir supports; Backlog.md task not updated", v, major))
 		}
 	})
 	return verErr
@@ -130,6 +132,11 @@ func run(board string, args ...string) (string, error) {
 			return o.String(), nil
 		}
 		msg := strings.TrimSpace(e.String() + o.String())
+		// The claim decides who holds a change, so a reassignment needs no confirmation.
+		if m := takeOverRe.FindStringSubmatch(msg); try < 3 && m != nil {
+			args = append(slices.Clone(args), "--take-over", m[1])
+			continue
+		}
 		if try < 3 && strings.Contains(msg, "is being modified by another process") {
 			time.Sleep(delay)
 			delay *= 2
@@ -197,7 +204,8 @@ func TaskFile(boardRoot, id string) (string, error) {
 }
 
 var (
-	taskRe      = regexp.MustCompile(`(?m)^Task (\S+) - `)
+	taskRe      = regexp.MustCompile(`(?m)^Created task (\S+)`)
+	takeOverRe  = regexp.MustCompile(`--take-over (\w+)`)
 	milestoneRe = regexp.MustCompile(`\((m-\d+)\)`)
 )
 
@@ -326,7 +334,11 @@ func Project(root string, s state.State) error {
 	if s.Claim != nil {
 		args = append(args, "-a", s.Claim.Label)
 	} else {
-		args = append(args, "-a", "")
+		args = append(args, "--clear-assignees")
+	}
+	if columnOf[s.Status] == "Done" {
+		// Backlog.md otherwise refuses to finish a task with unchecked items, such as a cancelled change's.
+		args = append(args, "--force")
 	}
 
 	var done []string
@@ -391,7 +403,7 @@ func criteriaCount(board, id string) (int, error) {
 func Init(root string) error {
 	cfgPath := filepath.Join(root, "backlog", "config.yml")
 	if _, err := os.Stat(cfgPath); err != nil {
-		if _, err := run(root, "init", filepath.Base(root), "--defaults", "--integration-mode", "none"); err != nil {
+		if _, err := run(root, "init", filepath.Base(root), "--defaults", "--no-agent-instructions"); err != nil {
 			return err
 		}
 	}

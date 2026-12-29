@@ -560,7 +560,7 @@ func TestReadOnlyCommandsDoNotProject(t *testing.T) {
 	const name = "2026-12-01-alpha"
 	work, _ := backlogRepo(t, name)
 	dir, log := t.TempDir(), filepath.Join(t.TempDir(), "calls")
-	write(t, filepath.Join(dir, "backlog"), "#!/bin/sh\ncase \"$1\" in --version) echo 1.57.4; exit 0;; esac\necho \"$@\" >> "+log+"\n")
+	write(t, filepath.Join(dir, "backlog"), "#!/bin/sh\ncase \"$1\" in --version) echo 2.1.1; exit 0;; esac\necho \"$@\" >> "+log+"\n")
 	if err := os.Chmod(filepath.Join(dir, "backlog"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +576,7 @@ func TestStateRebuildRetriesProjection(t *testing.T) {
 	const name = "2026-12-01-alpha"
 	work, _ := backlogRepo(t, name)
 	dir, log := t.TempDir(), filepath.Join(t.TempDir(), "calls")
-	write(t, filepath.Join(dir, "backlog"), "#!/bin/sh\necho \"$@\" >> "+log+"\ncase \"$1\" in --version) echo 1.57.4;; esac\n")
+	write(t, filepath.Join(dir, "backlog"), "#!/bin/sh\necho \"$@\" >> "+log+"\ncase \"$1\" in --version) echo 2.1.1;; esac\n")
 	if err := os.Chmod(filepath.Join(dir, "backlog"), 0o755); err != nil {
 		t.Fatal(err)
 	}

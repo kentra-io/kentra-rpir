@@ -7,7 +7,9 @@ change folder stays the source of truth.
 
 ## Turning it on
 
-1. Install Backlog.md 1.57.4 or later: `npm install -g backlog.md@1.57.4`.
+1. Install Backlog.md 2.1.1 or a later 2.x: `npm install -g backlog.md@2.1.1`.
+   On a board made with 1.x, commit it and run `backlog task list` once: the
+   first 2.x command converts the board's files.
 2. Set `tracker: backlog` in `rpir/config.yaml`.
 3. Run `rpir tracker init` in each repository that holds a board. It runs
    `backlog init` when `backlog/config.yml` is missing, then sets rpir's columns
@@ -87,7 +89,8 @@ message and the change goes on.
 
 - `Backlog.md task not updated: ...`: a `backlog` command failed. `rpir state rebuild
   <change>` projects the state again.
-- `backlog <version> is older than 1.57.4`: upgrade; no task is touched.
+- `backlog <version> is older than 2.1.1`, or `is newer than the 2.x this rpir
+  supports`: install a supported version; no task is touched.
 - `<file> runs a command on every status change`: the board or the task sets
   Backlog.md's `onStatusChange`, a shell command. `rpir` leaves the task alone
   until the exact command is listed under `allowOnStatusChange` in the user

@@ -1,6 +1,6 @@
 project_name: "kentra-rpir"
 default_status: "Backlog"
-statuses: ["Backlog", "Drafting", "Agreed", "Planned", "Implementing", "In review", "Done"]
+statuses: ["Backlog", "Drafting", "Agreed", "Planned", "Implementing", "Blocked", "In review", "Done"]
 labels: []
 date_format: "yyyy-mm-dd"
 max_column_width: 20
@@ -14,3 +14,4 @@ bypass_git_hooks: false
 check_active_branches: false
 active_branch_days: 30
 task_prefix: "task"
+backlog_data_version: "v2.0.2"

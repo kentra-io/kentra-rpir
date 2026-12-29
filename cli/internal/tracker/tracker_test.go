@@ -245,7 +245,7 @@ func TestProjectionFailureNeverFailsState(t *testing.T) {
 }
 
 func TestEpicIsNotProjectedAsATask(t *testing.T) {
-	log := stub(t, "[ \"$1\" = --version ] && echo 1.57.4\nexit 0\n")
+	log := stub(t, "[ \"$1\" = --version ] && echo 2.1.1\nexit 0\n")
 	dir := stubProject(t, "backlog")
 	write(t, filepath.Join(dir, "rpir/changes/epic/spec.md"), strings.Replace(specText("epic", "agreed", "issue: .#m-0\n"), "type: feature", "type: epic", 1))
 	rpir(t, dir, "list")
@@ -346,7 +346,7 @@ func TestCreateKeepsLinkedBacklogTask(t *testing.T) {
 func TestRetriesConcurrentEdit(t *testing.T) {
 	script := func(fails int) string {
 		count := filepath.Join(t.TempDir(), "count")
-		return fmt.Sprintf(`case "$1" in --version) echo 1.57.4; exit 0;; esac
+		return fmt.Sprintf(`case "$1" in --version) echo 2.1.1; exit 0;; esac
 n=$(cat "%s" 2>/dev/null || echo 0)
 if [ "$n" -lt %d ]; then echo $((n+1)) > "%s"; echo "Edit failed: TASK-1 is being modified by another process; retry if appropriate." >&2; exit 1; fi
 `, count, fails, count)
@@ -373,7 +373,7 @@ func TestOldBacklogWarnsAndSkips(t *testing.T) {
 	log := stub(t, "echo 1.50.0\n")
 	dir := stubProject(t, "backlog")
 	_, errOut := rpir(t, dir, "change", "status", alpha, "agreed")
-	if !strings.Contains(errOut, "1.57.4") {
+	if !strings.Contains(errOut, "2.1.1") {
 		t.Fatalf("stderr %q", errOut)
 	}
 	if got := strings.TrimSpace(read(t, log)); got != "--version" {
@@ -1104,4 +1104,32 @@ func TestImportedDoneMatchesLowercaseIssue(t *testing.T) {
 	rpir(t, clone, "change", "create", alpha)
 	rpir(t, clone, "change", "status", alpha, "done")
 	expect(t, "done", only(t, clone), "Done", 3, 3, "tier:standard")
+}
+
+func TestNewerMajorBacklogWarnsAndSkips(t *testing.T) {
+	log := stub(t, "echo 3.0.0\n")
+	dir := stubProject(t, "backlog")
+	_, errOut := rpir(t, dir, "change", "status", alpha, "agreed")
+	if !strings.Contains(errOut, "backlog 3.0.0 is newer") {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if got := strings.TrimSpace(read(t, log)); got != "--version" {
+		t.Fatalf("calls:\n%s", got)
+	}
+}
+
+func TestClaimTakesOverAManualAssignee(t *testing.T) {
+	work := boardRepo(t, t.TempDir())
+	rpir(t, work, "change", "create", alpha)
+	cmd := exec.Command("backlog", "task", "edit", only(t, work).ID, "-a", "someone")
+	cmd.Dir = work
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if _, errOut := rpir(t, work, "change", "status", alpha, "agreed"); errOut != "" {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if got := only(t, work); got.Status != "Agreed" || strings.Contains(read(t, filepath.Join(work, taskFileOf(t, work))), "someone") {
+		t.Fatalf("task %+v still has the manual assignee", got)
+	}
 }

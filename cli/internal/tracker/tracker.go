@@ -113,6 +113,11 @@ func run(board string, args ...string) (string, error) {
 	if err := ready(); err != nil {
 		return "", err
 	}
+	if len(args) > 2 && args[0] == "task" && args[1] == "edit" {
+		if err := statusHookAllowed(board, args[2]); err != nil {
+			return "", err
+		}
+	}
 	delay := 100 * time.Millisecond
 	for try := 0; ; try++ {
 		cmd := exec.Command("backlog", args...)

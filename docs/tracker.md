@@ -88,5 +88,9 @@ message and the change goes on.
 - `Backlog.md task not updated: ...`: a `backlog` command failed. `rpir state rebuild
   <change>` projects the state again.
 - `backlog <version> is older than 1.57.4`: upgrade; no task is touched.
+- `<file> runs a command on every status change`: the board or the task sets
+  Backlog.md's `onStatusChange`, a shell command. `rpir` leaves the task alone
+  until the exact command is listed under `allowOnStatusChange` in the user
+  config, `~/.config/kentra-rpir/config.yaml`.
 - `<repo> has no Backlog.md board (run rpir tracker init there)`: nothing is
   written to that repository.

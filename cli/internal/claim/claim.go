@@ -3,13 +3,10 @@ package claim
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 
 	"github.com/kentra-io/kentra-rpir/cli/internal/events"
 	"github.com/kentra-io/kentra-rpir/cli/internal/project"
@@ -28,29 +25,9 @@ const refPrefix = "refs/rpir/claims/"
 
 func ref(change string) string { return refPrefix + filepath.Base(change) }
 
-func configPath() string {
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		dir = filepath.Join(os.Getenv("HOME"), ".config")
-	}
-	return filepath.Join(dir, "kentra-rpir", "config.yaml")
-}
-
 func Label() (string, error) {
-	data, err := os.ReadFile(configPath())
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var cfg struct {
-		ClaimLabel string `yaml:"claimLabel"`
-	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return "", fmt.Errorf("%s: %w", configPath(), err)
-	}
-	return cfg.ClaimLabel, nil
+	cfg, err := project.LoadUserConfig()
+	return cfg.ClaimLabel, err
 }
 
 func logSHA(root, change string) (string, error) {
@@ -144,7 +121,7 @@ func Take(root, change, stage string) (Claim, error) {
 		return Claim{}, err
 	}
 	if label == "" {
-		return Claim{}, fmt.Errorf("claimLabel is not set in %s; set it to a name for this machine, such as workstation", configPath())
+		return Claim{}, fmt.Errorf("claimLabel is not set in %s; set it to a name for this machine, such as workstation", project.UserConfigPath())
 	}
 	mine, err := logSHA(root, change)
 	if err != nil {

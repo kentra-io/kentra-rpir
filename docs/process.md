@@ -338,6 +338,7 @@ nudge:
 audit:
   skill: ""           # default audit skill; empty for none
   args: ""            # may use {{worktree}}, {{base}} and {{head}}
+allowOnStatusChange: []  # Backlog.md onStatusChange commands rpir may trigger, each the exact command text
 claimLabel: ""        # machine label for change claims; never a hostname or username
 ```
 

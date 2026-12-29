@@ -28,7 +28,7 @@ jobs:
           go-version: stable
           check-latest: true
           cache-dependency-path: cli/go.sum
-      - run: go install github.com/kentra-io/milestoned-plan-dag/cmd/milestoned-plan-dag@v0.5.0
+      - run: go install github.com/kentra-io/milestoned-plan-dag/cmd/milestoned-plan-dag@v0.5.1
       - run: sh tests/run.sh
       - if: matrix.os == 'ubuntu-latest'
         run: shellcheck -s sh scripts/*.sh tests/*.sh

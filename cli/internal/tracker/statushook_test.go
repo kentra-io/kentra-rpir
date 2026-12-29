@@ -5,9 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kentra-io/kentra-rpir/cli/internal/testtool"
 )
 
 func TestStatusHookNeedsUserConsent(t *testing.T) {
+	testtool.GitEnv(t)
 	marker := filepath.Join(t.TempDir(), "ran")
 	hook := "touch " + marker
 	for _, where := range []string{"board", "task"} {

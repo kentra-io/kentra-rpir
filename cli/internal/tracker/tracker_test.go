@@ -1119,6 +1119,7 @@ func TestNewerMajorBacklogWarnsAndSkips(t *testing.T) {
 }
 
 func TestClaimTakesOverAManualAssignee(t *testing.T) {
+	testtool.GitEnv(t)
 	work := boardRepo(t, t.TempDir())
 	rpir(t, work, "change", "create", alpha)
 	cmd := exec.Command("backlog", "task", "edit", only(t, work).ID, "-a", "someone")

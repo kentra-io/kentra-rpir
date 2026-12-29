@@ -108,7 +108,11 @@ func (c *ctx) importChange(rel string) ([]events.Event, error) {
 	source := "main"
 	if slug := project.Slug(rel); project.HasRemote(c.root) {
 		c.fetch()
-		ref := "origin/rpir/" + slug
+		ref, local := "origin/rpir/"+slug, "rpir/"+slug
+		_, missing := project.Git(c.root, "rev-parse", "--verify", "--quiet", ref)
+		if _, err := project.Git(c.root, "merge-base", "--is-ancestor", ref, local); err == nil || missing != nil {
+			ref = local
+		}
 		if out, err := project.Git(c.root, "show", ref+":"+rel+"/spec.md"); err == nil {
 			name, data, source = ref+":"+rel+"/spec.md", []byte(out+"\n"), ref
 		}

@@ -87,13 +87,17 @@ func Slug(changeRel string) string {
 }
 
 type Config struct {
-	Track   bool   `yaml:"track"`
-	Tracker string `yaml:"tracker"`
-	Factory bool   `yaml:"factory"`
+	Track     bool   `yaml:"track"`
+	Tracker   string `yaml:"tracker"`
+	Factory   bool   `yaml:"factory"`
+	Implement struct {
+		Push bool `yaml:"push"`
+	} `yaml:"implement"`
 }
 
 func LoadConfig(root string) (Config, error) {
 	c := Config{Track: true, Tracker: "none"}
+	c.Implement.Push = true
 	data, err := os.ReadFile(filepath.Join(root, "rpir", "config.yaml"))
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil
@@ -110,6 +114,12 @@ func LoadConfig(root string) (Config, error) {
 func HasRemote(root string) bool {
 	_, err := Git(root, "remote", "get-url", "origin")
 	return err == nil
+}
+
+// MayPush reports whether the project at root lets rpir push commits to repo's origin.
+func MayPush(root, repo string) bool {
+	c, err := LoadConfig(root)
+	return err == nil && c.Implement.Push && HasRemote(repo)
 }
 
 func CheckFactory(root string, c Config) error {

@@ -13,10 +13,13 @@ func TestLoadConfig(t *testing.T) {
 	tests := []struct {
 		name, yaml string
 		want       Config
+		push       bool
 	}{
-		{"missing", "", Config{true, "none", false}},
-		{"partial", "factory: true\n", Config{true, "none", true}},
-		{"full", "track: false\ntracker: backlog\nfactory: true\n", Config{false, "backlog", true}},
+		{"missing", "", Config{Track: true, Tracker: "none"}, true},
+		{"partial", "factory: true\n", Config{Track: true, Tracker: "none", Factory: true}, true},
+		{"full", "track: false\ntracker: backlog\nfactory: true\n", Config{Tracker: "backlog", Factory: true}, true},
+		{"no push", "implement:\n  push: false\n", Config{Track: true, Tracker: "none"}, false},
+		{"implement without push", "implement:\n  mode: handsoff\n", Config{Track: true, Tracker: "none"}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -25,6 +28,7 @@ func TestLoadConfig(t *testing.T) {
 				os.MkdirAll(filepath.Join(root, "rpir"), 0o755)
 				os.WriteFile(filepath.Join(root, "rpir", "config.yaml"), []byte(tc.yaml), 0o644)
 			}
+			tc.want.Implement.Push = tc.push
 			got, err := LoadConfig(root)
 			if err != nil || got != tc.want {
 				t.Fatalf("got %+v, %v", got, err)

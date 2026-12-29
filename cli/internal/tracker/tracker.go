@@ -507,7 +507,7 @@ func Commit(root, change, message string) error {
 	if _, err := project.Git(board, append([]string{"commit", "-m", message, "--"}, files...)...); err != nil {
 		return err
 	}
-	if !project.HasRemote(board) {
+	if !project.MayPush(root, board) {
 		return nil
 	}
 	if err := Push(board); err != nil {

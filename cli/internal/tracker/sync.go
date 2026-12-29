@@ -172,7 +172,7 @@ func SyncAll(root string) error {
 	}
 
 	for repo, files := range created {
-		if err := commitCreated(repo, files); err != nil {
+		if err := commitCreated(root, repo, files); err != nil {
 			return err
 		}
 	}
@@ -201,7 +201,7 @@ func writeIssue(root, rel, sp, ref string) error {
 	if _, err := project.Git(wt, "commit", "-m", "tracker sync: "+field(sp, "title"), "--", specRel); err != nil {
 		return err
 	}
-	if project.HasRemote(root) {
+	if project.MayPush(root, root) {
 		if _, err := project.Git(wt, "push", "origin", "rpir/"+project.Slug(rel)); err != nil {
 			Warn(notice(fmt.Sprintf("committed the issue on rpir/%s but the push failed; it stays local: %v", project.Slug(rel), err)))
 		}
@@ -209,8 +209,8 @@ func writeIssue(root, rel, sp, ref string) error {
 	return nil
 }
 
-// commitCreated commits exactly files in repo, then pushes when it has a remote.
-func commitCreated(repo string, files []string) error {
+// commitCreated commits exactly files in repo, then pushes when the project at root allows it.
+func commitCreated(root, repo string, files []string) error {
 	if project.Untracked(repo) {
 		return nil
 	}
@@ -220,7 +220,7 @@ func commitCreated(repo string, files []string) error {
 	if _, err := project.Git(repo, append([]string{"commit", "-m", "tracker sync: create Backlog.md tasks", "--"}, files...)...); err != nil {
 		return err
 	}
-	if project.HasRemote(repo) {
+	if project.MayPush(root, repo) {
 		if err := Push(repo); err != nil {
 			Warn(notice(fmt.Sprintf("committed the new tasks in %s but the push failed; they stay local: %v", repo, err)))
 		}

@@ -176,7 +176,7 @@ func (c *ctx) commitIn(wt, rel, slug, to, message string, push bool) error {
 	if err := c.record(rel, "status-changed", map[string]any{"status": to}); err != nil {
 		return err
 	}
-	if push && project.HasRemote(c.root) {
+	if push && project.MayPush(c.root, c.root) {
 		if _, err := project.Git(wt, "push", "origin", "rpir/"+slug); err != nil {
 			return fail("committed %s on rpir/%s but the push failed; retry git push origin rpir/%s", to, slug, slug)
 		}
@@ -298,7 +298,7 @@ func (c *ctx) cancel(rel, message string) error {
 			}
 			return err
 		}
-		if joint && project.HasRemote(c.root) {
+		if joint && project.MayPush(c.root, c.root) {
 			if err := tracker.Push(c.root); err != nil {
 				tracker.Warn(fmt.Errorf("committed the cancel of %s but the push failed; it stays local: %v", rel, err))
 			}

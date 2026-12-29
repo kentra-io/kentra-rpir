@@ -425,6 +425,37 @@ func TestCancelPushesJointCommit(t *testing.T) {
 	}
 }
 
+func TestPushFalseKeepsCommitsLocal(t *testing.T) {
+	const one, two, three = "2026-12-01-one", "2026-12-01-two", "2026-12-01-three"
+	work, bare := backlogRepo(t, one, two)
+	cfg := filepath.Join(work, "rpir/config.yaml")
+	write(t, cfg, read(t, cfg)+"implement:\n  push: false\n")
+	writeSpec(t, work, three, "planned")
+	commitAll(t, work, "stop pushing")
+	testtool.Git(t, work, "push", "-q", "origin", "main")
+	testtool.Git(t, work, "branch", "rpir/one")
+	origin := testtool.Git(t, bare, "for-each-ref", "refs/heads")
+	onMain, onBranch := commitCount(t, work, "main"), commitCount(t, work, "rpir/one")
+
+	mustRun(t, work, "change", "status", one, "implementing")
+	mustRun(t, work, "change", "cancel", two)
+	mustRun(t, work, "tracker", "sync")
+
+	if got := testtool.Git(t, bare, "for-each-ref", "refs/heads"); got != origin {
+		t.Fatalf("origin changed:\n%s\nwant\n%s", got, origin)
+	}
+	if commitCount(t, work, "main") < onMain+3 || commitCount(t, work, "rpir/one") != onBranch+1 {
+		t.Fatal("the commits were not made locally")
+	}
+
+	if err := os.RemoveAll(filepath.Join(work, "rpir/changes", one, ".local")); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRun(t, work, "show", one, "--json"); !strings.Contains(got, `"status": "implementing"`) {
+		t.Fatalf("reimported from an older copy: %s", got)
+	}
+}
+
 func TestCancelFailedCommitExits1(t *testing.T) {
 	const name = "2026-12-01-one"
 	work, _ := backlogRepo(t, name)

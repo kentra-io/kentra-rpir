@@ -1,7 +1,7 @@
 ---
 title: Leaner kentra-rpir — coarse plans, spike reports, milestone leads, lighter verification
 type: feature
-status: in-review
+status: done
 tier: standard
 issue:
 ---
